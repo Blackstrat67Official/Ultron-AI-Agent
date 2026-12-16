@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none';" />
+  <title>ULTRON</title>
+  <link rel="stylesheet" href="../../node_modules/@fontsource/orbitron/400.css" />
+  <link rel="stylesheet" href="../../node_modules/@fontsource/orbitron/700.css" />
+  <link rel="stylesheet" href="../../node_modules/@fontsource/orbitron/900.css" />
+  <link rel="stylesheet" href="../../node_modules/@fontsource/share-tech-mono/400.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-state="idle">
+  <div class="scanlines" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <!-- Barra del titolo personalizzata -->
+  <header class="titlebar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">ULTRON</span>
+      <span class="brand-sub">// SISTEMA COGNITIVO v0.1</span>
+    </div>
+    <div class="titlebar-center" id="clock">--:--:--</div>
+    <div class="window-controls">
+      <button class="wc" id="btn-min" title="Riduci a icona" aria-label="Riduci a icona"><span></span></button>
+      <button class="wc" id="btn-max" title="Ingrandisci" aria-label="Ingrandisci"><span class="sq"></span></button>
+      <button class="wc wc-close" id="btn-close" title="Chiudi" aria-label="Chiudi"><span class="x"></span></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Colonna sinistra: moduli e telemetria -->
+    <aside class="panel panel-left">
+      <section class="block">
+        <h2 class="block-title"><span>MODULI</span><span class="block-meta" id="modules-count">0/0</span></h2>
+        <ul class="modules" id="modules"></ul>
+      </section>
+
+      <section class="block">
+        <h2 class="block-title"><span>TELEMETRIA</span></h2>
+        <dl class="telemetry">
+          <div><dt>LINK API</dt><dd id="t-link" class="warn">NON CONFIGURATO</dd></div>
+          <div><dt>MODELLO</dt><dd id="t-model">—</dd></div>
+          <div><dt>TOKEN IN</dt><dd id="t-in">0</dd></div>
+          <div><dt>TOKEN OUT</dt><dd id="t-out">0</dd></div>
+          <div><dt>LATENZA</dt><dd id="t-latency">—</dd></div>
+          <div><dt>SESSIONE</dt><dd id="t-session">00:00:00</dd></div>
+        </dl>
+        <div class="bars" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </section>
+
+      <div class="left-actions">
+        <button class="btn btn-ghost" id="btn-settings">⚙ IMPOSTAZIONI</button>
+        <button class="btn btn-ghost" id="btn-reset">↺ NUOVA SESSIONE</button>
+      </div>
+    </aside>
+
+    <!-- Colonna centrale: nucleo + conversazione -->
+    <section class="center">
+      <div class="core-wrap">
+        <canvas id="core" aria-label="Nucleo di Ultron"></canvas>
+        <div class="core-status">
+          <span class="status-dot"></span>
+          <span id="status-text">IN ATTESA</span>
+        </div>
+      </div>
+
+      <div class="transcript" id="transcript" role="log" aria-live="polite"></div>
+
+      <form class="command" id="command-form" autocomplete="off">
+        <span class="prompt">ULTRON&gt;</span>
+        <textarea id="command-input" rows="1" placeholder="Impartisci un comando…" spellcheck="false"></textarea>
+        <button type="button" class="btn btn-stop" id="btn-stop" hidden>■ INTERROMPI</button>
+        <button type="submit" class="btn btn-primary" id="btn-send">INVIA</button>
+      </form>
+    </section>
+
+    <!-- Colonna destra: registro eventi -->
+    <aside class="panel panel-right">
+      <section class="block block-fill">
+        <h2 class="block-title"><span>REGISTRO DI SISTEMA</span><span class="block-meta blink">●</span></h2>
+        <ol class="syslog" id="syslog"></ol>
+      </section>
+      <section class="block">
+        <h2 class="block-title"><span>DIRETTIVE</span></h2>
+        <ul class="directives">
+          <li>Assistere l'operatore</li>
+          <li>Proteggere i dati dell'operatore</li>
+          <li>Chiedere conferma prima di agire</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Impostazioni -->
+  <div class="modal" id="settings" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <h2 id="settings-title" class="modal-title">CONFIGURAZIONE NUCLEO</h2>
+
+      <label class="field">
+        <span class="field-label">CHIAVE API ANTHROPIC</span>
+        <input type="password" id="s-key" placeholder="sk-ant-…" spellcheck="false" />
+        <span class="field-hint" id="s-key-hint">La chiave resta su questo computer, cifrata con il portachiavi di sistema.</span>
+      </label>
+
+      <label class="field">
+        <span class="field-label">MODELLO</span>
+        <select id="s-model"></select>
+      </label>
+
+      <label class="field">
+        <span class="field-label">ID MODELLO PERSONALIZZATO (opzionale)</span>
+        <input type="text" id="s-model-custom" placeholder="es. claude-sonnet-5-5" spellcheck="false" />
+      </label>
+
+      <div class="field-row">
+        <label class="field">
+          <span class="field-label">TOKEN MASSIMI PER RISPOSTA</span>
+          <input type="number" id="s-max" min="256" max="64000" step="256" />
+        </label>
+        <label class="field">
+          <span class="field-label">NOME OPERATORE</span>
+          <input type="text" id="s-name" placeholder="Come devo chiamarti?" maxlength="60" />
+        </label>
+      </div>
+
+      <p class="modal-msg" id="s-msg"></p>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="s-clear">RIMUOVI CHIAVE</button>
+        <span class="spacer"></span>
+        <button class="btn btn-ghost" id="s-test">TEST LINK</button>
+        <button class="btn btn-ghost" id="s-cancel">ANNULLA</button>
+        <button class="btn btn-primary" id="s-save">SALVA</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sequenza di avvio -->
+  <div class="boot" id="boot" aria-hidden="true">
+    <pre id="boot-lines"></pre>
+  </div>
+
+  <script src="markdown.js"></script>
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

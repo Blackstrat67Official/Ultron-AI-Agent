@@ -1,0 +1,28 @@
+{
+  "name": "ultron-ai-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ULTRON — agente AI desktop in Electron, basato sulle API di Claude",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --enable-logging",
+    "check": "node --check src/main/main.js && node --check src/main/agent.js && node --check src/main/settings.js && node --check src/main/preload.js && node --check src/renderer/app.js && node --check src/renderer/core.js && node --check src/renderer/markdown.js"
+  },
+  "keywords": [
+    "electron",
+    "ai",
+    "agent",
+    "claude",
+    "anthropic"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "@fontsource/orbitron": "^5.3.1",
+    "@fontsource/share-tech-mono": "^5.3.1"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0"
+  }
+}
