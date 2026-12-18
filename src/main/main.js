@@ -1,10 +1,11 @@
 'use strict';
 
 const path = require('node:path');
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
 const settings = require('./settings');
 const { UltronAgent } = require('./agent');
 const tools = require('./tools');
+const voice = require('./voice');
 
 let mainWindow = null;
 const agent = new UltronAgent({ settings, tools });
@@ -53,11 +54,20 @@ ipcMain.on('window:toggle-maximize', () => {
   mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize();
 });
 ipcMain.on('window:close', () => mainWindow?.close());
+ipcMain.handle('app:open-external', (_e, url) => {
+  if (/^https:\/\//i.test(String(url))) shell.openExternal(url);
+});
 
 // ---- Impostazioni ---------------------------------------------------------
 ipcMain.handle('settings:get', () => settings.getPublic());
 ipcMain.handle('settings:save', (_e, patch) => settings.save(patch));
-ipcMain.handle('settings:clear-key', () => settings.clearApiKey());
+ipcMain.handle('settings:clear-key', (_e, providerId) => settings.clearKey(providerId));
+ipcMain.handle('settings:profile', (_e, { provider, model }) => settings.getProfile(provider, model));
+ipcMain.handle('models:list', (_e, providerId) => agent.listModels(providerId));
+ipcMain.handle('dialog:open-file', async (_e, { title, filters } = {}) => {
+  const res = await dialog.showOpenDialog(mainWindow, { title, properties: ['openFile'], filters });
+  return res.canceled ? '' : res.filePaths[0];
+});
 
 // ---- Moduli / tool --------------------------------------------------------
 ipcMain.handle('modules:list', () => tools.listModules());
@@ -71,9 +81,21 @@ ipcMain.handle('agent:send', async (_e, text) => {
     onUsage: (usage) => send('agent:usage', usage),
   });
 });
-ipcMain.handle('agent:stop', () => agent.stop());
+ipcMain.handle('agent:stop', () => { voice.stopAll(); return agent.stop(); });
 ipcMain.handle('agent:reset', () => agent.reset());
 ipcMain.handle('agent:test', () => agent.testConnection());
+
+// ---- Voce -----------------------------------------------------------------
+ipcMain.handle('voice:synthesize', async (_e, { text, opts }) => {
+  try {
+    const wav = await voice.synthesize(text, opts || {});
+    return { ok: true, wav: new Uint8Array(wav) };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+});
+ipcMain.handle('voice:list', () => voice.listVoices());
+ipcMain.handle('voice:stop', () => voice.stopAll());
 
 // ---- Ciclo di vita --------------------------------------------------------
 app.whenReady().then(() => {
@@ -84,5 +106,6 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  voice.stopAll();
   if (process.platform !== 'darwin') app.quit();
 });

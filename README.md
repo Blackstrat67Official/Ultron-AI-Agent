@@ -1,12 +1,13 @@
 # ULTRON — AI Agent
 
-Agente AI desktop in stile Ultron, costruito con **Electron** e alimentato dalle **API di Claude (Anthropic)**.
-Questa è la prima versione: interfaccia completa, chat in streaming e un sistema di *moduli* su cui costruire le funzioni future (posta, agenda, file…).
+Agente AI desktop in stile Ultron, costruito con **Electron**.
+Il "cervello" è a scelta: **Claude** (Anthropic), **Ollama** (locale e gratuito), **Groq** o **Google Gemini** (cloud con piano gratuito), oppure qualsiasi servizio compatibile OpenAI.
+Ultron risponde anche **a voce**, con un effetto che rende la voce profonda e metallica.
 
 ## Requisiti
 
 - [Node.js](https://nodejs.org) 20 o superiore
-- Una chiave API Anthropic → <https://console.anthropic.com/settings/keys>
+- Uno di questi cervelli (vedi sotto): una chiave API **oppure** Ollama installato sul PC
 
 ## Avvio
 
@@ -15,19 +16,81 @@ npm install
 npm start
 ```
 
-Al primo avvio si apre la **Configurazione nucleo**: incolla la chiave API, scegli il modello e premi **Test link** per verificare il collegamento.
+Al primo avvio si apre la **Configurazione nucleo**. Scegli il provider, il modello e premi **TEST LINK**.
 
-In alternativa la chiave può essere passata con una variabile d'ambiente (ha la precedenza su quella salvata):
+## Scegliere il cervello
 
-```bash
-# Windows (PowerShell)
-$env:ANTHROPIC_API_KEY="sk-ant-..."; npm start
+| Provider | Costo | Chiave | Note |
+|---|---|---|---|
+| **Ollama** | gratis | nessuna | Gira sul tuo PC, anche offline. I dati non escono dal computer. |
+| **Groq** | gratis con limiti | [console.groq.com/keys](https://console.groq.com/keys) | Molto veloce. Oltre i limiti risponde con errore 429, non addebita nulla. |
+| **Google Gemini** | gratis con limiti | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | Nel piano gratuito Google può usare i dati per migliorare i suoi prodotti. |
+| **Claude** | a pagamento | [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) | Il più capace. Serve credito nella Claude Console. |
+| **Personalizzato** | — | facoltativa | LM Studio, OpenRouter, vLLM… qualsiasi API compatibile OpenAI. |
 
-# macOS / Linux
-ANTHROPIC_API_KEY=sk-ant-... npm start
-```
+Le chiavi si possono anche passare con variabili d'ambiente (hanno la precedenza):
+`ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ULTRON_CUSTOM_API_KEY`.
+Quelle salvate dall'interfaccia sono cifrate con il portachiavi del sistema operativo e non arrivano mai all'interfaccia.
 
-La chiave salvata dall'interfaccia viene cifrata con il portachiavi del sistema operativo (`safeStorage` di Electron) e resta solo sul tuo computer. Non viene mai mandata all'interfaccia: il renderer vede solo una versione mascherata.
+### Ollama in 3 passi (gratis, locale)
+
+1. Installa Ollama da <https://ollama.com/download>
+2. Scarica un modello, per esempio:
+   ```bash
+   ollama pull qwen3.5:4b
+   ```
+3. In Ultron scegli **Ollama** come provider: l'elenco dei modelli installati compare da solo.
+
+### Modelli leggeri consigliati
+
+Tutti supportano i moduli (tool), quindi Ultron può usare le sue funzioni.
+
+| Modello | Download | PC adatto | Comando |
+|---|---|---|---|
+| **Qwen 3.5 4B** | ≈3,3 GB | 8 GB di RAM | `ollama pull qwen3.5:4b` |
+| **Qwen 3.5 9B** | ≈6,6 GB | 16 GB di RAM | `ollama pull qwen3.5:9b` |
+| **Gemma 4 E4B** | ≈6 GB | 16 GB di RAM | `ollama pull gemma4:e4b` |
+| **Llama 3.2 3B** | ≈2 GB | 8 GB di RAM | `ollama pull llama3.2:3b` |
+| **Qwen 3 1.7B** | ≈1,4 GB | PC modesti | `ollama pull qwen3:1.7b` |
+
+Il punto di partenza consigliato è **Qwen 3.5 4B**; se il PC ha 16 GB di RAM, **Qwen 3.5 9B** ragiona e usa i moduli molto meglio.
+Nel cloud gratuito: **GPT-OSS 20B** su Groq oppure **Gemini 3.5 Flash-Lite**.
+
+## Profilo del modello
+
+Ultron adatta la sua configurazione al modello scelto (scheda **Profilo modello**):
+
+| | Modelli minimi (≤2B) | Leggeri (3–5B) | Medi (6–15B) | Cloud / Claude |
+|---|---|---|---|---|
+| Istruzioni | compatte | compatte | complete | complete |
+| Token per risposta | 768 | 1024 | 1536 | 2048 / 4096 |
+| Temperatura | 0,4 | 0,5 | 0,6 | 0,7 / predefinita |
+| Memoria (messaggi) | 8 | 12 | 20 | 30 / 40 |
+| Moduli (tool) | se il modello li supporta | sì | sì | sì |
+| Ragionamento | spento | spento | spento | predefinito |
+
+- Con Ollama, Ultron chiede al modello stesso se supporta i tool e li disattiva se non li supporta.
+- Il testo di "ragionamento" (`<think>…</think>`) dei modelli locali viene nascosto.
+- Puoi cambiare ogni valore: le modifiche valgono **solo per quel modello** e si annullano con **Ripristina automatico**.
+
+## Voce
+
+Scheda **Voce** nelle impostazioni. Il pulsante **VOCE ON/OFF** accanto alla riga di comando la attiva e disattiva al volo.
+
+**Motori:**
+- **Voce del sistema** (predefinito, niente da installare): Windows usa le voci SAPI, macOS il comando `say`, Linux `espeak-ng`.
+- **Piper** (consigliato per la qualità, gratis e locale): voce neurale molto più naturale.
+- **Browser**: ripiego senza effetti.
+
+**Effetto Ultron:** il tono viene abbassato, si aggiunge uno strato un'ottava sotto e poi un timbro metallico (modulazione ad anello e risonanza), compressione e riverbero. Ci sono i preset *Ultron*, *Ultron intenso* e *Neutro*, oppure regoli tu tono, strato profondo, timbro metallico, riverbero, velocità e volume.
+
+Non è la voce dell'attore del film: è una voce sintetica con un effetto ispirato al personaggio.
+
+### Piper con voce italiana maschile
+
+1. Scarica l'eseguibile di Piper per il tuo sistema dalla pagina delle release: <https://github.com/rhasspy/piper/releases> (su Windows: `piper_windows_amd64.zip`) ed estrailo, per esempio in `C:\piper\`.
+2. Scarica la voce italiana **riccardo** dall'archivio ufficiale: <https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/riccardo/x_low>. Servono **entrambi** i file, `it_IT-riccardo-x_low.onnx` e `it_IT-riccardo-x_low.onnx.json`, nella stessa cartella.
+3. In Ultron: **Voce → Motore: Piper**, poi con **Sfoglia** scegli `piper.exe` e il file `.onnx`. Premi **PROVA VOCE**.
 
 ### Scorciatoie
 
@@ -35,37 +98,44 @@ La chiave salvata dall'interfaccia viene cifrata con il portachiavi del sistema 
 |---|---|
 | `Invio` | invia il comando |
 | `Shift + Invio` | vai a capo |
-| `Esc` | interrompi la risposta / chiudi le impostazioni |
+| `Esc` | interrompi risposta e voce / chiudi le impostazioni |
 | `Ctrl/Cmd + ,` | apri le impostazioni |
 
 ## Struttura
 
 ```
 src/
-├── main/                  processo principale (Node)
-│   ├── main.js            finestra, IPC
-│   ├── preload.js         ponte sicuro verso l'interfaccia (window.ultron)
-│   ├── settings.js        impostazioni + chiave API cifrata
-│   ├── agent.js           ciclo agente: streaming → tool → risposta
-│   └── tools/             moduli e relativi tool
-│       ├── index.js       registro dei moduli
-│       ├── core.js        Nucleo (online): data/ora, stato del sistema
-│       ├── mail.js        Comunicazioni (in sviluppo)
-│       ├── calendar.js    Agenda (in sviluppo)
-│       └── files.js       Archivio (in sviluppo)
-└── renderer/              interfaccia
-    ├── index.html
-    ├── styles.css
-    ├── core.js            animazione del nucleo (canvas)
-    ├── markdown.js        rendering sicuro delle risposte
-    └── app.js             logica dell'interfaccia
+├── main/                      processo principale (Node)
+│   ├── main.js                finestra, IPC
+│   ├── preload.js             ponte sicuro verso l'interfaccia (window.ultron)
+│   ├── settings.js            impostazioni, chiavi cifrate, profili per modello
+│   ├── profiles.js            catalogo provider, modelli consigliati, profili automatici
+│   ├── agent.js               ciclo agente indipendente dal provider
+│   ├── voice.js               sintesi vocale (sistema / Piper) → WAV
+│   ├── providers/
+│   │   ├── anthropic.js       adattatore Claude
+│   │   └── openai.js          adattatore Ollama / Groq / Gemini / compatibili OpenAI
+│   └── tools/                 moduli e relativi tool
+│       ├── index.js           registro dei moduli
+│       ├── core.js            Nucleo (online): data/ora, stato del sistema
+│       ├── mail.js            Comunicazioni (in sviluppo)
+│       ├── calendar.js        Agenda (in sviluppo)
+│       └── files.js           Archivio (in sviluppo)
+└── renderer/                  interfaccia
+    ├── index.html / styles.css
+    ├── core.js                animazione del nucleo (reagisce anche alla voce)
+    ├── dsp.js                 elaborazione audio (cambio di tono, WSOLA, riverbero)
+    ├── voice.js               voce: frasi in coda, effetto Ultron, riproduzione
+    ├── markdown.js            rendering sicuro delle risposte
+    └── app.js                 logica dell'interfaccia
 ```
 
-Le chiamate all'API partono **solo dal processo principale**; l'interfaccia gira con `contextIsolation`, `sandbox` e senza accesso a Node.
+La cronologia della conversazione è in un formato neutro, quindi si può **cambiare provider a metà conversazione**.
+Le chiamate ai modelli partono solo dal processo principale; l'interfaccia gira con `contextIsolation`, `sandbox` e senza accesso a Node.
 
 ## Aggiungere un modulo
 
-Ogni modulo è un file in `src/main/tools/` che espone uno o più *tool* nel formato tool-use di Claude. Esempio:
+Ogni modulo è un file in `src/main/tools/` che espone uno o più *tool*. Funziona con tutti i provider. Esempio:
 
 ```js
 // src/main/tools/meteo.js
@@ -91,17 +161,19 @@ module.exports = {
 };
 ```
 
-Poi aggiungilo all'elenco `MODULES` in `src/main/tools/index.js`. Compare subito nel pannello **Moduli** e Ultron può usarlo.
+Poi aggiungilo all'elenco `MODULES` in `src/main/tools/index.js`.
 
 ## Roadmap
 
-- [x] Interfaccia stile Ultron, chat in streaming, impostazioni API
+- [x] Interfaccia stile Ultron, chat in streaming
 - [x] Sistema a moduli con tool-use
+- [x] Più provider (Claude, Ollama, Groq, Gemini, compatibili OpenAI) e profili per modello
+- [x] Voce con effetto Ultron
 - [ ] **Comunicazioni**: lettura della posta (IMAP / Gmail / Outlook), riassunti, bozze di risposta con conferma prima dell'invio
-- [ ] **Agenda**: impegni e promemoria
-- [ ] **Archivio**: ricerca nei file di cartelle scelte
+- [ ] Comandi vocali (microfono → testo)
+- [ ] Download automatico di Piper e della voce italiana
+- [ ] **Agenda** e **Archivio**
 - [ ] Memoria persistente tra le sessioni
-- [ ] Voce (input/output)
 - [ ] Pacchetto installabile (electron-builder)
 
 ---

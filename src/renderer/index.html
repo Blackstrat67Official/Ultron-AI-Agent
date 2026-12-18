@@ -20,7 +20,7 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
       <span class="brand-name">ULTRON</span>
-      <span class="brand-sub">// SISTEMA COGNITIVO v0.1</span>
+      <span class="brand-sub">// SISTEMA COGNITIVO v0.2</span>
     </div>
     <div class="titlebar-center" id="clock">--:--:--</div>
     <div class="window-controls">
@@ -41,16 +41,16 @@
       <section class="block">
         <h2 class="block-title"><span>TELEMETRIA</span></h2>
         <dl class="telemetry">
-          <div><dt>LINK API</dt><dd id="t-link" class="warn">NON CONFIGURATO</dd></div>
+          <div><dt>LINK</dt><dd id="t-link" class="warn">NON CONFIGURATO</dd></div>
+          <div><dt>CERVELLO</dt><dd id="t-provider">—</dd></div>
           <div><dt>MODELLO</dt><dd id="t-model">—</dd></div>
+          <div><dt>PROFILO</dt><dd id="t-profile">—</dd></div>
+          <div><dt>VOCE</dt><dd id="t-voice">—</dd></div>
           <div><dt>TOKEN IN</dt><dd id="t-in">0</dd></div>
           <div><dt>TOKEN OUT</dt><dd id="t-out">0</dd></div>
           <div><dt>LATENZA</dt><dd id="t-latency">—</dd></div>
           <div><dt>SESSIONE</dt><dd id="t-session">00:00:00</dd></div>
         </dl>
-        <div class="bars" aria-hidden="true">
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-        </div>
       </section>
 
       <div class="left-actions">
@@ -74,6 +74,7 @@
       <form class="command" id="command-form" autocomplete="off">
         <span class="prompt">ULTRON&gt;</span>
         <textarea id="command-input" rows="1" placeholder="Impartisci un comando…" spellcheck="false"></textarea>
+        <button type="button" class="btn btn-voice" id="btn-voice" title="Attiva/disattiva la voce">VOCE ON</button>
         <button type="button" class="btn btn-stop" id="btn-stop" hidden>■ INTERROMPI</button>
         <button type="submit" class="btn btn-primary" id="btn-send">INVIA</button>
       </form>
@@ -101,41 +102,171 @@
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <h2 id="settings-title" class="modal-title">CONFIGURAZIONE NUCLEO</h2>
 
-      <label class="field">
-        <span class="field-label">CHIAVE API ANTHROPIC</span>
-        <input type="password" id="s-key" placeholder="sk-ant-…" spellcheck="false" />
-        <span class="field-hint" id="s-key-hint">La chiave resta su questo computer, cifrata con il portachiavi di sistema.</span>
-      </label>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="brain" role="tab">CERVELLO</button>
+        <button type="button" class="tab" data-tab="profile" role="tab">PROFILO MODELLO</button>
+        <button type="button" class="tab" data-tab="voice" role="tab">VOCE</button>
+        <button type="button" class="tab" data-tab="operator" role="tab">OPERATORE</button>
+      </nav>
 
-      <label class="field">
-        <span class="field-label">MODELLO</span>
-        <select id="s-model"></select>
-      </label>
+      <div class="tab-panels">
+        <!-- CERVELLO -->
+        <section class="tab-panel" data-panel="brain">
+          <label class="field">
+            <span class="field-label">PROVIDER AI</span>
+            <select id="s-provider"></select>
+          </label>
+          <p class="provider-note" id="s-provider-note"></p>
 
-      <label class="field">
-        <span class="field-label">ID MODELLO PERSONALIZZATO (opzionale)</span>
-        <input type="text" id="s-model-custom" placeholder="es. claude-sonnet-5-5" spellcheck="false" />
-      </label>
+          <label class="field" id="f-baseurl">
+            <span class="field-label">INDIRIZZO DEL SERVER</span>
+            <input type="text" id="s-baseurl" spellcheck="false" />
+          </label>
 
-      <div class="field-row">
-        <label class="field">
-          <span class="field-label">TOKEN MASSIMI PER RISPOSTA</span>
-          <input type="number" id="s-max" min="256" max="64000" step="256" />
-        </label>
-        <label class="field">
-          <span class="field-label">NOME OPERATORE</span>
-          <input type="text" id="s-name" placeholder="Come devo chiamarti?" maxlength="60" />
-        </label>
+          <label class="field" id="f-key">
+            <span class="field-label">CHIAVE API</span>
+            <input type="password" id="s-key" spellcheck="false" />
+            <span class="field-hint" id="s-key-hint"></span>
+          </label>
+
+          <div class="model-row">
+            <label class="field">
+              <span class="field-label">MODELLO</span>
+              <select id="s-model"></select>
+            </label>
+            <button type="button" class="btn btn-ghost btn-small" id="s-refresh">↻ AGGIORNA ELENCO</button>
+          </div>
+          <label class="field">
+            <span class="field-label">ID MODELLO PERSONALIZZATO (OPZIONALE)</span>
+            <input type="text" id="s-model-custom" placeholder="es. qwen3.5:4b" spellcheck="false" />
+          </label>
+
+          <div class="recommended" id="s-recommended-wrap">
+            <span class="field-label">MODELLI CONSIGLIATI</span>
+            <ul id="s-recommended"></ul>
+          </div>
+        </section>
+
+        <!-- PROFILO MODELLO -->
+        <section class="tab-panel" data-panel="profile" hidden>
+          <p class="profile-head">
+            <span id="p-model">—</span>
+            <span class="badge" id="p-tier">—</span>
+            <span class="badge badge-hot" id="p-custom" hidden>PERSONALIZZATO</span>
+          </p>
+          <p class="field-hint">Ultron adatta queste impostazioni al modello scelto: i modelli piccoli ricevono istruzioni più brevi e risposte più corte. Se le cambi, valgono solo per questo modello.</p>
+          <div class="grid2">
+            <label class="check"><input type="checkbox" id="p-tools" /> <span>Usa i moduli (tool)</span></label>
+            <label class="field">
+              <span class="field-label">STILE DELLE ISTRUZIONI</span>
+              <select id="p-style">
+                <option value="full">Completo</option>
+                <option value="compact">Compatto (modelli piccoli)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">TOKEN MASSIMI PER RISPOSTA</span>
+              <input type="number" id="p-max" min="128" max="64000" step="128" />
+            </label>
+            <label class="field">
+              <span class="field-label">RAGIONAMENTO</span>
+              <select id="p-reasoning">
+                <option value="default">Predefinito del modello</option>
+                <option value="none">Spento (più veloce)</option>
+                <option value="low">Basso</option>
+                <option value="medium">Medio</option>
+                <option value="high">Alto</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">MEMORIA DI CONVERSAZIONE (MESSAGGI)</span>
+              <input type="number" id="p-history" min="2" max="200" />
+            </label>
+            <label class="field">
+              <span class="field-label">PASSAGGI MASSIMI CON I MODULI</span>
+              <input type="number" id="p-rounds" min="1" max="20" />
+            </label>
+            <div class="field span2">
+              <span class="field-label">TEMPERATURA <output id="p-temp-out"></output></span>
+              <div class="inline">
+                <input type="range" id="p-temp" min="0" max="1.5" step="0.05" />
+                <label class="check small"><input type="checkbox" id="p-temp-default" /> <span>predefinita del modello</span></label>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-small" id="p-reset">↺ RIPRISTINA AUTOMATICO</button>
+        </section>
+
+        <!-- VOCE -->
+        <section class="tab-panel" data-panel="voice" hidden>
+          <label class="check"><input type="checkbox" id="v-enabled" /> <span>Ultron risponde anche a voce</span></label>
+          <div class="grid2">
+            <label class="field">
+              <span class="field-label">MOTORE VOCALE</span>
+              <select id="v-engine">
+                <option value="system">Voce del sistema (consigliato)</option>
+                <option value="piper">Piper (neurale, locale)</option>
+                <option value="browser">Browser (senza effetti)</option>
+              </select>
+            </label>
+            <label class="field" id="f-sysvoice">
+              <span class="field-label">VOCE DI BASE</span>
+              <select id="v-voice"></select>
+            </label>
+          </div>
+          <div id="f-piper">
+            <div class="file-row">
+              <label class="field">
+                <span class="field-label">ESEGUIBILE PIPER</span>
+                <input type="text" id="v-piper-path" placeholder="es. C:\piper\piper.exe" spellcheck="false" />
+              </label>
+              <button type="button" class="btn btn-ghost btn-small" data-pick="v-piper-path">SFOGLIA</button>
+            </div>
+            <div class="file-row">
+              <label class="field">
+                <span class="field-label">MODELLO VOCALE (.onnx)</span>
+                <input type="text" id="v-piper-model" placeholder="es. it_IT-riccardo-x_low.onnx" spellcheck="false" />
+              </label>
+              <button type="button" class="btn btn-ghost btn-small" data-pick="v-piper-model">SFOGLIA</button>
+            </div>
+          </div>
+          <div class="grid2">
+            <label class="field">
+              <span class="field-label">EFFETTO</span>
+              <select id="v-preset">
+                <option value="ultron">Ultron</option>
+                <option value="ultron-intenso">Ultron intenso</option>
+                <option value="neutro">Neutro</option>
+                <option value="personalizzato">Personalizzato</option>
+              </select>
+            </label>
+            <label class="field"><span class="field-label">VELOCITÀ <output data-for="v-rate"></output></span><input type="range" id="v-rate" min="0.6" max="1.6" step="0.05" /></label>
+            <label class="field"><span class="field-label">TONO <output data-for="v-pitch"></output></span><input type="range" class="fx" id="v-pitch" min="0.6" max="1.1" step="0.01" /></label>
+            <label class="field"><span class="field-label">STRATO PROFONDO <output data-for="v-sub"></output></span><input type="range" class="fx" id="v-sub" min="0" max="1" step="0.05" /></label>
+            <label class="field"><span class="field-label">TIMBRO METALLICO <output data-for="v-robot"></output></span><input type="range" class="fx" id="v-robot" min="0" max="1" step="0.05" /></label>
+            <label class="field"><span class="field-label">RIVERBERO <output data-for="v-reverb"></output></span><input type="range" class="fx" id="v-reverb" min="0" max="1" step="0.05" /></label>
+            <label class="field"><span class="field-label">VOLUME <output data-for="v-volume"></output></span><input type="range" id="v-volume" min="0" max="1" step="0.05" /></label>
+          </div>
+          <button type="button" class="btn btn-ghost btn-small" id="v-test">▶ PROVA VOCE</button>
+        </section>
+
+        <!-- OPERATORE -->
+        <section class="tab-panel" data-panel="operator" hidden>
+          <label class="field">
+            <span class="field-label">NOME OPERATORE</span>
+            <input type="text" id="s-name" placeholder="Come devo chiamarti?" maxlength="60" />
+          </label>
+        </section>
       </div>
 
       <p class="modal-msg" id="s-msg"></p>
 
       <div class="modal-actions">
-        <button class="btn btn-ghost" id="s-clear">RIMUOVI CHIAVE</button>
+        <button type="button" class="btn btn-ghost" id="s-clear">RIMUOVI CHIAVE</button>
         <span class="spacer"></span>
-        <button class="btn btn-ghost" id="s-test">TEST LINK</button>
-        <button class="btn btn-ghost" id="s-cancel">ANNULLA</button>
-        <button class="btn btn-primary" id="s-save">SALVA</button>
+        <button type="button" class="btn btn-ghost" id="s-test">TEST LINK</button>
+        <button type="button" class="btn btn-ghost" id="s-cancel">ANNULLA</button>
+        <button type="button" class="btn btn-primary" id="s-save">SALVA</button>
       </div>
     </div>
   </div>
@@ -147,6 +278,8 @@
 
   <script src="markdown.js"></script>
   <script src="core.js"></script>
+  <script src="dsp.js"></script>
+  <script src="voice.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

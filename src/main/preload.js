@@ -16,10 +16,14 @@ contextBridge.exposeInMainWorld('ultron', {
     close: () => ipcRenderer.send('window:close'),
     onState: (cb) => subscribe('window:state', cb),
   },
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  pickFile: (opts) => ipcRenderer.invoke('dialog:open-file', opts),
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     save: (patch) => ipcRenderer.invoke('settings:save', patch),
-    clearKey: () => ipcRenderer.invoke('settings:clear-key'),
+    clearKey: (providerId) => ipcRenderer.invoke('settings:clear-key', providerId),
+    profile: (provider, model) => ipcRenderer.invoke('settings:profile', { provider, model }),
+    listModels: (providerId) => ipcRenderer.invoke('models:list', providerId),
   },
   modules: {
     list: () => ipcRenderer.invoke('modules:list'),
@@ -33,6 +37,11 @@ contextBridge.exposeInMainWorld('ultron', {
     onText: (cb) => subscribe('agent:text', cb),
     onTool: (cb) => subscribe('agent:tool', cb),
     onUsage: (cb) => subscribe('agent:usage', cb),
+  },
+  voice: {
+    synthesize: (text, opts) => ipcRenderer.invoke('voice:synthesize', { text, opts }),
+    list: () => ipcRenderer.invoke('voice:list'),
+    stop: () => ipcRenderer.invoke('voice:stop'),
   },
   platform: process.platform,
 });

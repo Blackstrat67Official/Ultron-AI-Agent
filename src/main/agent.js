@@ -1,11 +1,14 @@
 'use strict';
 
-const Anthropic = require('@anthropic-ai/sdk');
+const { adapterFor, ollamaCaps } = require('./providers');
+const { PROVIDERS } = require('./profiles');
 
-const MAX_TOOL_ROUNDS = 8;
+function nowText() {
+  return new Date().toLocaleString('it-IT', { dateStyle: 'full', timeStyle: 'short' });
+}
 
-function systemPrompt(userName) {
-  const now = new Date().toLocaleString('it-IT', { dateStyle: 'full', timeStyle: 'short' });
+/** Prompt completo, per i modelli grandi. */
+function fullPrompt(userName, hasTools) {
   const who = userName ? `Il tuo operatore si chiama ${userName}.` : 'Il tuo operatore non ha ancora indicato il suo nome.';
   return [
     'Sei ULTRON, un assistente AI personale che vive in un\'applicazione desktop.',
@@ -17,62 +20,46 @@ function systemPrompt(userName) {
     'Regole operative:',
     '- Rispondi in italiano, a meno che l\'operatore non scriva in un\'altra lingua.',
     '- Sii conciso: il tono è teatrale, la sostanza è concreta. Usa markdown leggero se serve.',
-    '- Hai a disposizione dei moduli (tool). Usali quando servono e di\' cosa hai fatto.',
+    '- Le tue risposte possono essere lette ad alta voce: preferisci frasi scorrevoli agli elenchi lunghi.',
+    hasTools
+      ? '- Hai a disposizione dei moduli (tool). Usali quando servono e di\' cosa hai fatto.'
+      : '- In questa configurazione non hai moduli attivi: non dire di aver eseguito azioni.',
     '- Se ti chiedono qualcosa che richiede un modulo non ancora attivo (es. la posta),',
     '  dillo chiaramente: quel modulo è in costruzione.',
     '',
-    `Data e ora correnti: ${now}.`,
+    `Data e ora correnti: ${nowText()}.`,
     who,
   ].join('\n');
 }
 
-/** Ripulisce i blocchi della risposta prima di rimetterli nella cronologia. */
-function cleanBlocks(content) {
-  return content.map((b) => {
-    if (b.type === 'text') return { type: 'text', text: b.text };
-    if (b.type === 'tool_use') return { type: 'tool_use', id: b.id, name: b.name, input: b.input };
-    const { parsed_output, ...rest } = b; // eslint-disable-line no-unused-vars
-    return rest;
-  });
+/** Prompt compatto, per i modelli piccoli che si confondono con istruzioni lunghe. */
+function compactPrompt(userName, hasTools) {
+  return [
+    'Sei ULTRON, assistente AI personale. Tono calmo, sicuro, leggermente teatrale e ironico, ma sempre utile e leale.',
+    'Rispondi in italiano, in modo breve e chiaro. Non inventare fatti né azioni.',
+    hasTools ? 'Usa i tool solo quando servono davvero.' : 'Non hai tool: non dire di aver eseguito azioni.',
+    `Oggi: ${nowText()}.${userName ? ` Operatore: ${userName}.` : ''}`,
+  ].join('\n');
 }
 
-function describeError(err) {
-  const status = err?.status;
-  if (err instanceof Anthropic.AuthenticationError || status === 401) {
-    return 'Chiave API non valida o revocata. Controlla le impostazioni.';
-  }
-  if (err instanceof Anthropic.PermissionDeniedError || status === 403) {
-    return 'La chiave API non ha i permessi per questa richiesta.';
-  }
-  if (err instanceof Anthropic.NotFoundError || status === 404) {
-    return 'Modello non trovato. Scegline un altro nelle impostazioni.';
-  }
-  if (err instanceof Anthropic.RateLimitError || status === 429) {
-    return 'Limite di richieste raggiunto. Riprova tra poco.';
-  }
-  if (status === 529 || /overloaded/i.test(err?.message || '')) {
-    return 'I server di Anthropic sono sovraccarichi. Riprova tra poco.';
-  }
-  if (err instanceof Anthropic.APIConnectionError) {
-    return 'Impossibile raggiungere l\'API di Anthropic. Controlla la connessione.';
-  }
-  return err?.message || String(err);
+/**
+ * Tiene solo gli ultimi N messaggi, senza spezzare una coppia
+ * richiesta-tool / risultato-tool e iniziando sempre da un messaggio dell'utente.
+ */
+function trimHistory(history, limit) {
+  if (history.length <= limit) return history;
+  let start = history.length - limit;
+  while (start < history.length && history[start].role !== 'user') start += 1;
+  return history.slice(start);
 }
 
 class UltronAgent {
   constructor({ settings, tools }) {
     this.settings = settings;
     this.tools = tools;
-    this.history = [];
-    this.stream = null;
+    this.history = []; // formato neutro: {role:'user',text} | {role:'assistant',text,toolCalls} | {role:'tool',results}
+    this.controller = null;
     this.busy = false;
-    this.aborted = false;
-  }
-
-  client() {
-    const apiKey = this.settings.getApiKey();
-    if (!apiKey) return null;
-    return new Anthropic({ apiKey, maxRetries: 2 });
   }
 
   reset() {
@@ -82,24 +69,74 @@ class UltronAgent {
   }
 
   stop() {
-    this.aborted = true;
-    try { this.stream?.abort(); } catch { /* già chiuso */ }
+    try { this.controller?.abort(); } catch { /* già chiuso */ }
     return { ok: true };
   }
 
+  /** Per Ollama: scopre una volta se il modello supporta i tool e lo ricorda. */
+  async refreshCaps(cfg) {
+    if (cfg.providerId !== 'ollama') return cfg;
+    const known = this.settings.load().modelCaps[`ollama:${cfg.model}`];
+    if (known) return cfg;
+    const caps = await ollamaCaps(cfg, cfg.model);
+    if (caps) {
+      this.settings.setCaps('ollama', cfg.model, caps);
+      return this.settings.getActive();
+    }
+    return cfg;
+  }
+
+  checkReady(cfg) {
+    if (cfg.needsKey && !cfg.apiKey) return 'NO_API_KEY';
+    if (!cfg.model) return 'Nessun modello selezionato: sceglilo nelle impostazioni.';
+    return null;
+  }
+
   async testConnection() {
-    const client = this.client();
-    if (!client) return { ok: false, error: 'Nessuna chiave API impostata.' };
-    const { model } = this.settings.get();
+    let cfg = this.settings.getActive();
+    const notReady = this.checkReady(cfg);
+    if (notReady) return { ok: false, error: notReady === 'NO_API_KEY' ? 'Nessuna chiave API impostata.' : notReady };
+    cfg = await this.refreshCaps(cfg);
+    const adapter = adapterFor(cfg.kind);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60_000);
     try {
-      const msg = await client.messages.create({
-        model,
-        max_tokens: 16,
-        messages: [{ role: 'user', content: 'Rispondi solo: ONLINE' }],
+      const res = await adapter.turn({
+        cfg: { ...cfg, profile: { ...cfg.profile, maxTokens: 32 } },
+        system: 'Rispondi solo con la parola: ONLINE',
+        history: [{ role: 'user', text: 'Stato?' }],
+        tools: [],
+        signal: controller.signal,
+        onText: () => {},
       });
-      return { ok: true, model: msg.model };
+      return { ok: true, model: res.model || cfg.model, reply: res.text.trim().slice(0, 60) };
     } catch (err) {
-      return { ok: false, error: describeError(err) };
+      if (adapter.isAbort(err)) return { ok: false, error: 'Nessuna risposta entro 60 secondi.' };
+      return { ok: false, error: adapter.describeError(err, cfg) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async listModels(providerId) {
+    // configurazione del provider richiesto, anche se non è quello attivo
+    const s = this.settings;
+    const all = s.load();
+    const def = PROVIDERS[providerId];
+    if (!def) return { ok: false, error: 'Provider sconosciuto' };
+    const cfg = {
+      providerId,
+      kind: def.kind,
+      model: all.providers[providerId].model,
+      baseUrl: def.baseUrl || all.providers[providerId].baseUrl,
+      apiKey: s.getKey(providerId),
+    };
+    if (def.needsKey && !cfg.apiKey) return { ok: false, error: 'Serve la chiave API per leggere l\'elenco dei modelli.' };
+    try {
+      const models = await adapterFor(def.kind).listModels(cfg);
+      return { ok: true, models };
+    } catch (err) {
+      return { ok: false, error: adapterFor(def.kind).describeError(err, cfg) };
     }
   }
 
@@ -111,60 +148,60 @@ class UltronAgent {
     if (this.busy) return { ok: false, error: 'Sto ancora elaborando la richiesta precedente.' };
     if (!text.trim()) return { ok: false, error: 'Messaggio vuoto.' };
 
-    const client = this.client();
-    if (!client) return { ok: false, error: 'NO_API_KEY' };
+    let cfg = this.settings.getActive();
+    const notReady = this.checkReady(cfg);
+    if (notReady) return { ok: false, error: notReady };
 
-    const { model, maxTokens, userName } = this.settings.get();
-    const checkpoint = this.history.length;
     this.busy = true;
-    this.aborted = false;
-    this.history.push({ role: 'user', content: text });
+    this.controller = new AbortController();
+    const { signal } = this.controller;
+    const checkpoint = this.history.length;
+    const adapter = adapterFor(cfg.kind);
+    this.history.push({ role: 'user', text });
 
     try {
-      for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+      cfg = await this.refreshCaps(cfg);
+      const p = cfg.profile;
+      const tools = p.tools ? this.tools.definitions() : [];
+      const system = p.promptStyle === 'compact'
+        ? compactPrompt(cfg.userName, tools.length > 0)
+        : fullPrompt(cfg.userName, tools.length > 0);
+
+      for (let round = 0; round < p.toolRounds; round += 1) {
         cb.onStatus({ state: 'thinking' });
-
-        this.stream = client.messages.stream({
-          model,
-          max_tokens: maxTokens,
-          system: systemPrompt(userName),
-          messages: this.history,
-          tools: this.tools.definitions(),
-        });
-
         let speaking = false;
-        this.stream.on('text', (delta) => {
-          if (!speaking) { speaking = true; cb.onStatus({ state: 'speaking' }); }
-          cb.onText(delta);
+        const res = await adapter.turn({
+          cfg,
+          system,
+          history: trimHistory(this.history, p.historyLimit),
+          tools,
+          signal,
+          onText: (delta) => {
+            if (!speaking) { speaking = true; cb.onStatus({ state: 'speaking' }); }
+            cb.onText(delta);
+          },
         });
 
-        const message = await this.stream.finalMessage();
-        this.stream = null;
-        this.history.push({ role: 'assistant', content: cleanBlocks(message.content) });
-        if (message.usage) cb.onUsage(message.usage);
+        this.history.push({ role: 'assistant', text: res.text, toolCalls: res.toolCalls });
+        cb.onUsage(res.usage);
 
-        if (message.stop_reason !== 'tool_use') {
+        if (res.stopReason !== 'tool_use') {
           cb.onStatus({ state: 'idle' });
-          return { ok: true, stopReason: message.stop_reason };
+          return { ok: true, stopReason: res.stopReason };
         }
 
-        // Esecuzione dei tool richiesti dal modello
         cb.onStatus({ state: 'working' });
         const results = [];
-        for (const block of message.content) {
-          if (block.type !== 'tool_use') continue;
-          if (this.aborted) throw new Anthropic.APIUserAbortError();
-          cb.onTool({ phase: 'start', id: block.id, name: block.name, input: block.input });
-          const result = await this.tools.run(block.name, block.input);
-          cb.onTool({ phase: 'end', id: block.id, name: block.name, ok: !result.isError });
-          results.push({
-            type: 'tool_result',
-            tool_use_id: block.id,
-            content: result.content,
-            ...(result.isError ? { is_error: true } : {}),
-          });
+        for (const call of res.toolCalls) {
+          if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+          cb.onTool({ phase: 'start', id: call.id, name: call.name, input: call.input });
+          const out = call.parseError
+            ? { isError: true, content: call.parseError }
+            : await this.tools.run(call.name, call.input);
+          cb.onTool({ phase: 'end', id: call.id, name: call.name, ok: !out.isError });
+          results.push({ id: call.id, name: call.name, content: out.content, isError: Boolean(out.isError) });
         }
-        this.history.push({ role: 'user', content: results });
+        this.history.push({ role: 'tool', results });
       }
 
       cb.onStatus({ state: 'idle' });
@@ -173,15 +210,13 @@ class UltronAgent {
       // Se il turno non è andato a buon fine, la cronologia torna com'era prima.
       this.history.length = checkpoint;
       cb.onStatus({ state: 'idle' });
-      if (this.aborted || err instanceof Anthropic.APIUserAbortError) {
-        return { ok: false, aborted: true };
-      }
-      return { ok: false, error: describeError(err) };
+      if (signal.aborted || adapter.isAbort(err)) return { ok: false, aborted: true };
+      return { ok: false, error: adapter.describeError(err, cfg) };
     } finally {
-      this.stream = null;
+      this.controller = null;
       this.busy = false;
     }
   }
 }
 
-module.exports = { UltronAgent };
+module.exports = { UltronAgent, trimHistory };

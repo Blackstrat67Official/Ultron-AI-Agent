@@ -1,26 +1,31 @@
 {
   "name": "ultron-ai-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "ULTRON — agente AI desktop in Electron, basato sulle API di Claude",
+  "description": "ULTRON — agente AI desktop in Electron: Claude, Ollama, Groq, Gemini e voce sintetica",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --enable-logging",
-    "check": "node --check src/main/main.js && node --check src/main/agent.js && node --check src/main/settings.js && node --check src/main/preload.js && node --check src/renderer/app.js && node --check src/renderer/core.js && node --check src/renderer/markdown.js"
+    "check": "node --check src/main/main.js && node --check src/main/agent.js && node --check src/main/settings.js && node --check src/main/profiles.js && node --check src/main/voice.js && node --check src/main/preload.js && node --check src/main/providers/anthropic.js && node --check src/main/providers/openai.js && node --check src/main/providers/index.js && node --check src/renderer/app.js && node --check src/renderer/core.js && node --check src/renderer/markdown.js && node --check src/renderer/dsp.js && node --check src/renderer/voice.js"
   },
   "keywords": [
     "electron",
     "ai",
     "agent",
     "claude",
-    "anthropic"
+    "anthropic",
+    "ollama",
+    "groq",
+    "gemini",
+    "tts"
   ],
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
     "@fontsource/orbitron": "^5.3.1",
-    "@fontsource/share-tech-mono": "^5.3.1"
+    "@fontsource/share-tech-mono": "^5.3.1",
+    "openai": "^7.79.0"
   },
   "devDependencies": {
     "electron": "^45.7.0"

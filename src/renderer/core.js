@@ -302,5 +302,11 @@
     setState(s) { state = PROFILES[s] ? s : 'idle'; },
     /** Da chiamare a ogni frammento di testo ricevuto: fa "parlare" il nucleo. */
     pulse(strength = 1) { ampTarget = Math.min(1, ampTarget + 0.18 * strength); },
+    /** Livello audio reale della voce (0–1): il nucleo "parla" a tempo. */
+    setLevel(level) {
+      ampTarget = Math.max(ampTarget, Math.min(1, level));
+      if (level > 0.02 && state !== 'speaking') state = 'speaking';
+      else if (level <= 0.02 && state === 'speaking' && !document.body.dataset.state?.match(/thinking|working|speaking/)) state = 'idle';
+    },
   };
 })();
