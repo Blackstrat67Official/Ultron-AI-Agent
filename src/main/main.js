@@ -6,6 +6,7 @@ const settings = require('./settings');
 const { UltronAgent } = require('./agent');
 const tools = require('./tools');
 const voice = require('./voice');
+const piper = require('./piper-setup');
 
 let mainWindow = null;
 const agent = new UltronAgent({ settings, tools });
@@ -96,6 +97,14 @@ ipcMain.handle('voice:synthesize', async (_e, { text, opts }) => {
 });
 ipcMain.handle('voice:list', () => voice.listVoices());
 ipcMain.handle('voice:stop', () => voice.stopAll());
+ipcMain.handle('piper:status', () => piper.status());
+ipcMain.handle('piper:install', async () => {
+  const res = await piper.install((p) => send('piper:progress', p));
+  if (!res.ok) return res;
+  // attiva subito Piper con la voce appena scaricata
+  const fresh = settings.save({ voice: { engine: 'piper', piperPath: res.piperPath, piperModel: res.piperModel } });
+  return { ...res, settings: fresh };
+});
 
 // ---- Ciclo di vita --------------------------------------------------------
 app.whenReady().then(() => {

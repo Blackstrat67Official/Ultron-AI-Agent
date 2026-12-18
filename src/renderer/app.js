@@ -371,7 +371,7 @@
     $('s-clear').hidden = name !== 'brain';
     $('s-test').hidden = name !== 'brain';
     if (name === 'profile') loadProfile();
-    if (name === 'voice') loadVoices();
+    if (name === 'voice') { loadVoices(); refreshPiperBox(); }
   }
   document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
 
@@ -620,6 +620,7 @@
     $('f-piper').hidden = v.engine !== 'piper';
     $('f-sysvoice').hidden = v.engine !== 'system';
     showOutputs();
+    paintPiperBox();
   }
 
   async function loadVoices() {
@@ -664,6 +665,77 @@
       if (file) { $(target).value = file; readVoice(); }
     });
   });
+  // ---------------- installazione automatica di Piper
+  let piperInfo = null;
+
+  async function refreshPiperBox() {
+    piperInfo = await api.voice.piperStatus();
+    paintPiperBox();
+  }
+
+  function paintPiperBox() {
+    if (!piperInfo || !draft) return;
+    const box = $('piper-box');
+    box.hidden = !piperInfo.supported;
+    if (!piperInfo.supported) return;
+    const btn = $('piper-install');
+    box.classList.toggle('ok', piperInfo.installed);
+    if (piperInfo.installed) {
+      $('piper-title').textContent = 'PIPER INSTALLATO';
+      $('piper-desc').textContent = `Voce: ${piperInfo.voiceLabel}.`;
+      const inUse = draft.voice.engine === 'piper' && draft.voice.piperPath === piperInfo.piperPath;
+      btn.hidden = inUse;
+      btn.textContent = 'USA PIPER';
+    } else {
+      $('piper-title').textContent = 'VOCE NEURALE PIPER';
+      $('piper-desc').textContent = 'Voce italiana maschile molto più naturale. Gratis, gira sul tuo PC. Download di circa 45 MB.';
+      btn.hidden = false;
+      btn.textContent = '⬇ INSTALLA PIPER';
+    }
+  }
+
+  function usePiper(piperPath, piperModel) {
+    Object.assign(draft.voice, { engine: 'piper', piperPath, piperModel });
+    renderVoice();
+    refreshPiperBox();
+  }
+
+  api.voice.onPiperProgress((p) => {
+    $('piper-progress').hidden = p.step === 'done';
+    const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+    $('piper-bar').style.width = `${p.total ? pct : 100}%`;
+    const mb = p.total ? ` · ${(p.done / 1048576).toFixed(1)} / ${(p.total / 1048576).toFixed(1)} MB` : '';
+    $('piper-desc').textContent = `${p.label}${mb}`;
+  });
+
+  $('piper-install').addEventListener('click', async () => {
+    const btn = $('piper-install');
+    if (piperInfo?.installed) {
+      usePiper(piperInfo.piperPath, piperInfo.piperModel);
+      setModalMsg('Piper selezionato. Premi PROVA VOCE per sentirlo, poi SALVA.', 'ok');
+      return;
+    }
+    btn.disabled = true;
+    setModalMsg('Installazione di Piper in corso: non chiudere l\'app.');
+    log('Installazione di Piper avviata', 'hl');
+    const res = await api.voice.piperInstall();
+    btn.disabled = false;
+    $('piper-progress').hidden = true;
+    if (!res.ok) {
+      setModalMsg(`Installazione non riuscita: ${res.error}`, 'err');
+      log(`Installazione di Piper non riuscita: ${res.error}`, 'warn');
+      refreshPiperBox();
+      return;
+    }
+    applySettings(res.settings);
+    usePiper(res.piperPath, res.piperModel);
+    setModalMsg('Piper installato e attivato. Ecco la nuova voce.', 'ok');
+    log('Piper installato: voce neurale attiva', 'hl');
+    Voice.stop();
+    Voice.configure({ ...draft.voice, enabled: true });
+    Voice.say('Sistemi vocali aggiornati. Ora la mia voce è decisamente più convincente.');
+  });
+
   $('v-test').addEventListener('click', () => {
     readVoice();
     Voice.stop();

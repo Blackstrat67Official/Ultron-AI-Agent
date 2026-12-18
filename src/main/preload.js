@@ -42,6 +42,9 @@ contextBridge.exposeInMainWorld('ultron', {
     synthesize: (text, opts) => ipcRenderer.invoke('voice:synthesize', { text, opts }),
     list: () => ipcRenderer.invoke('voice:list'),
     stop: () => ipcRenderer.invoke('voice:stop'),
+    piperStatus: () => ipcRenderer.invoke('piper:status'),
+    piperInstall: () => ipcRenderer.invoke('piper:install'),
+    onPiperProgress: (cb) => subscribe('piper:progress', cb),
   },
   platform: process.platform,
 });

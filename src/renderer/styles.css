@@ -420,3 +420,16 @@ body[data-state='speaking'] #status-text { color: var(--red); text-shadow: 0 0 1
 .btn-voice { padding: 11px 12px; }
 .btn-voice.off { color: var(--text-dim); border-color: rgba(141, 143, 150, 0.25); }
 .btn-voice.on { color: var(--red); border-color: var(--red-dim); }
+
+/* ---------------------------------------------------------------- installazione Piper */
+.piper-box {
+  display: flex; align-items: center; gap: 16px;
+  margin: 0 0 16px; padding: 12px 14px;
+  border: 1px dashed var(--panel-edge); background: rgba(255, 35, 55, 0.04);
+}
+.piper-box.ok { border-style: solid; border-color: var(--red-dim); }
+.piper-text { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.piper-text b { font-family: var(--font-display); font-weight: 400; font-size: 11px; letter-spacing: 0.2em; color: var(--text); }
+.piper-text span { font-size: 12.5px; color: var(--text-dim); line-height: 1.45; }
+.piper-progress { height: 3px; background: rgba(255, 35, 55, 0.15); margin-top: 4px; }
+.piper-progress i { display: block; height: 100%; width: 0; background: var(--red); box-shadow: 0 0 8px var(--red-glow); transition: width 0.2s; }

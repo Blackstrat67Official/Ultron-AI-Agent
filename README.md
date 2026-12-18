@@ -88,9 +88,14 @@ Non è la voce dell'attore del film: è una voce sintetica con un effetto ispira
 
 ### Piper con voce italiana maschile
 
-1. Scarica l'eseguibile di Piper per il tuo sistema dalla pagina delle release: <https://github.com/rhasspy/piper/releases> (su Windows: `piper_windows_amd64.zip`) ed estrailo, per esempio in `C:\piper\`.
-2. Scarica la voce italiana **riccardo** dall'archivio ufficiale: <https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/riccardo/x_low>. Servono **entrambi** i file, `it_IT-riccardo-x_low.onnx` e `it_IT-riccardo-x_low.onnx.json`, nella stessa cartella.
-3. In Ultron: **Voce → Motore: Piper**, poi con **Sfoglia** scegli `piper.exe` e il file `.onnx`. Premi **PROVA VOCE**.
+**Installazione automatica (consigliata):** in **Impostazioni → Voce** premi **⬇ INSTALLA PIPER**.
+Ultron scarica da solo il programma Piper giusto per il tuo sistema (dalla release ufficiale su GitHub) e la voce italiana maschile **riccardo** (dall'archivio ufficiale delle voci Piper): in tutto circa 45 MB. Poi li attiva e ti fa sentire la nuova voce.
+I file finiscono nella cartella dati dell'app (su Windows `%APPDATA%\ultron-ai-agent\piper`), non nella repository.
+
+**Installazione manuale (alternativa):**
+1. Scarica l'eseguibile per il tuo sistema da <https://github.com/rhasspy/piper/releases> (su Windows: `piper_windows_amd64.zip`) ed estrailo, per esempio in `D:\piper\`.
+2. Scarica dall'archivio <https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/riccardo/x_low> **entrambi** i file `it_IT-riccardo-x_low.onnx` e `it_IT-riccardo-x_low.onnx.json`, nella stessa cartella.
+3. In Ultron: **Voce → Motore: Piper**, poi con **Sfoglia** scegli `piper.exe` e il file `.onnx`.
 
 ### Scorciatoie
 
@@ -112,6 +117,7 @@ src/
 │   ├── profiles.js            catalogo provider, modelli consigliati, profili automatici
 │   ├── agent.js               ciclo agente indipendente dal provider
 │   ├── voice.js               sintesi vocale (sistema / Piper) → WAV
+│   ├── piper-setup.js         installazione automatica di Piper e della voce italiana
 │   ├── providers/
 │   │   ├── anthropic.js       adattatore Claude
 │   │   └── openai.js          adattatore Ollama / Groq / Gemini / compatibili OpenAI
@@ -171,7 +177,7 @@ Poi aggiungilo all'elenco `MODULES` in `src/main/tools/index.js`.
 - [x] Voce con effetto Ultron
 - [ ] **Comunicazioni**: lettura della posta (IMAP / Gmail / Outlook), riassunti, bozze di risposta con conferma prima dell'invio
 - [ ] Comandi vocali (microfono → testo)
-- [ ] Download automatico di Piper e della voce italiana
+- [x] Download automatico di Piper e della voce italiana
 - [ ] **Agenda** e **Archivio**
 - [ ] Memoria persistente tra le sessioni
 - [ ] Pacchetto installabile (electron-builder)
