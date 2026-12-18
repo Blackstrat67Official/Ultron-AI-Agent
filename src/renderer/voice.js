@@ -133,8 +133,24 @@
   }
 
   // ------------------------------------------------------------ testo → frasi
+  /** Le tabelle non si leggono ad alta voce: si rimanda allo schermo con una frase breve. */
+  let tableAnnounced = false;
+  function tablesToSpeech(t) {
+    const out = [];
+    for (const line of t.split('\n')) {
+      const isTable = /^\s*\|/.test(line) || /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
+      if (isTable) {
+        if (!tableAnnounced) { out.push('Trovi i dettagli nella tabella a schermo.'); tableAnnounced = true; }
+        continue;
+      }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) continue;
+      out.push(line);
+    }
+    return out.join('\n');
+  }
+
   function cleanForSpeech(t) {
-    return t
+    return tablesToSpeech(t)
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/```[\s\S]*$/g, ' ')
       .replace(/`([^`]*)`/g, '$1')
@@ -325,6 +341,7 @@
     /** Inizio di una nuova risposta. */
     begin() {
       textBuf = '';
+      tableAnnounced = false;
       spokenSomething = false;
       errorShown = false;
       if (cfg?.enabled) ensureGraph();

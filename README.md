@@ -2,7 +2,7 @@
 
 Agente AI desktop in stile Ultron, costruito con **Electron**.
 Il "cervello" è a scelta: **Claude** (Anthropic), **Ollama** (locale e gratuito), **Groq** o **Google Gemini** (cloud con piano gratuito), oppure qualsiasi servizio compatibile OpenAI.
-Ultron risponde anche **a voce**, con un effetto che rende la voce profonda e metallica.
+Ultron risponde anche **a voce**, con un effetto che rende la voce profonda e metallica, e in **modalità conversazione** puoi parlargli direttamente dal microfono.
 
 ## Requisiti
 
@@ -97,13 +97,29 @@ I file finiscono nella cartella dati dell'app (su Windows `%APPDATA%\ultron-ai-a
 2. Scarica dall'archivio <https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/riccardo/x_low> **entrambi** i file `it_IT-riccardo-x_low.onnx` e `it_IT-riccardo-x_low.onnx.json`, nella stessa cartella.
 3. In Ultron: **Voce → Motore: Piper**, poi con **Sfoglia** scegli `piper.exe` e il file `.onnx`.
 
+### Preset vocali
+
+Nella scheda **Voce**, **＋ SALVA PRESET** salva la configurazione attuale (motore, voce di base, velocità ed effetti) con un nome a tua scelta. I tuoi preset compaiono nel menu sotto "I tuoi preset"; salvando con lo stesso nome si sovrascrive, **ELIMINA** lo cancella. Se muovi un cursore, il preset diventa "Personalizzato".
+
+## Modalità conversazione
+
+Premi **CONVERSA** accanto alla riga di comando (o `Ctrl+M`) e parla: Ultron ti ascolta, capisce cosa dici, ti risponde a voce e torna ad ascoltarti da solo.
+
+- Il riconoscimento della voce usa **Whisper su Groq**: gratuito (con limiti), molto preciso in italiano e non pesa sul PC. Serve la chiave Groq gratuita: <https://console.groq.com/keys>. In alternativa puoi usare un server Whisper compatibile OpenAI (es. un faster-whisper locale).
+  Il riconoscimento integrato nel browser non funziona nelle app Electron, per questo serve un servizio esterno.
+- Ultron capisce da solo quando inizi e finisci di parlare. In **Impostazioni → Ascolto** regoli sensibilità del microfono e durata della pausa che chiude la frase, scegli il microfono e puoi fare una **prova** che mostra cosa ha capito.
+- Quando gli parli, Ultron risponde in modo breve e parlato. Se una risposta contiene una tabella, la mostra a schermo invece di leggerla.
+- Per uscire: premi di nuovo il pulsante, `Esc`, oppure di' **"fine conversazione"**.
+- Mentre Ultron parla il microfono è in pausa, così non sente sé stesso. Con le cuffie puoi attivare **"Interrompi Ultron parlandogli sopra"**.
+
 ### Scorciatoie
 
 | Tasto | Azione |
 |---|---|
 | `Invio` | invia il comando |
 | `Shift + Invio` | vai a capo |
-| `Esc` | interrompi risposta e voce / chiudi le impostazioni |
+| `Esc` | interrompi risposta e voce / esci dalla conversazione / chiudi le impostazioni |
+| `Ctrl/Cmd + M` | attiva/disattiva la modalità conversazione |
 | `Ctrl/Cmd + ,` | apri le impostazioni |
 
 ## Struttura
@@ -118,6 +134,7 @@ src/
 │   ├── agent.js               ciclo agente indipendente dal provider
 │   ├── voice.js               sintesi vocale (sistema / Piper) → WAV
 │   ├── piper-setup.js         installazione automatica di Piper e della voce italiana
+│   ├── stt.js                 trascrizione vocale (Whisper su Groq o server compatibile)
 │   ├── providers/
 │   │   ├── anthropic.js       adattatore Claude
 │   │   └── openai.js          adattatore Ollama / Groq / Gemini / compatibili OpenAI
@@ -132,7 +149,9 @@ src/
     ├── core.js                animazione del nucleo (reagisce anche alla voce)
     ├── dsp.js                 elaborazione audio (cambio di tono, WSOLA, riverbero)
     ├── voice.js               voce: frasi in coda, effetto Ultron, riproduzione
-    ├── markdown.js            rendering sicuro delle risposte
+    ├── listen.js              microfono, rilevamento della voce, modalità conversazione
+    ├── recorder-worklet.js    cattura audio dal microfono
+    ├── markdown.js            rendering sicuro delle risposte (tabelle in stile HUD, citazioni, codice)
     └── app.js                 logica dell'interfaccia
 ```
 
@@ -176,7 +195,10 @@ Poi aggiungilo all'elenco `MODULES` in `src/main/tools/index.js`.
 - [x] Più provider (Claude, Ollama, Groq, Gemini, compatibili OpenAI) e profili per modello
 - [x] Voce con effetto Ultron
 - [ ] **Comunicazioni**: lettura della posta (IMAP / Gmail / Outlook), riassunti, bozze di risposta con conferma prima dell'invio
-- [ ] Comandi vocali (microfono → testo)
+- [x] Modalità conversazione (microfono → Whisper → risposta vocale)
+- [x] Preset vocali salvabili
+- [x] Tabelle e markdown in stile interfaccia
+- [ ] Parola di attivazione ("Ultron…") e riconoscimento vocale locale
 - [x] Download automatico di Piper e della voce italiana
 - [ ] **Agenda** e **Archivio**
 - [ ] Memoria persistente tra le sessioni

@@ -4,6 +4,7 @@
   const api = window.ultron;
   const md = window.UltronMarkdown;
   const Voice = window.UltronVoice;
+  const Ears = window.UltronEars;
   const $ = (id) => document.getElementById(id);
 
   const STATUS_LABEL = {
@@ -20,6 +21,7 @@
     send: $('btn-send'),
     stop: $('btn-stop'),
     voiceBtn: $('btn-voice'),
+    convBtn: $('btn-conv'),
     status: $('status-text'),
     syslog: $('syslog'),
     modules: $('modules'),
@@ -35,6 +37,8 @@
   let sentAt = 0;
   let firstTokenAt = 0;
   let agentState = 'idle';
+  let conv = false; // modalità conversazione attiva
+  let micTest = false; // prova microfono nelle impostazioni
   const usage = { in: 0, out: 0 };
   const sessionStart = Date.now();
 
@@ -61,6 +65,7 @@
     document.body.dataset.state = state;
     el.status.textContent = STATUS_LABEL[state] || STATUS_LABEL.idle;
     window.UltronCore.setState(state);
+    if (state === 'idle' && conv) paintConv(Ears.state);
   }
 
   function scrollToEnd() {
@@ -90,10 +95,10 @@
     msg.seg.innerHTML = md.render(msg.segText);
   }
 
-  function addMessage(role, text, { streaming = false } = {}) {
+  function addMessage(role, text, { streaming = false, voice = false } = {}) {
     clearEmptyHint();
     const node = document.createElement('div');
-    node.className = `msg ${role}${streaming ? ' streaming' : ''}`;
+    node.className = `msg ${role}${streaming ? ' streaming' : ''}${voice ? ' voice' : ''}`;
     const head = document.createElement('div');
     head.className = 'msg-head';
     head.textContent = {
@@ -162,7 +167,9 @@
     $('t-profile').textContent = `${prof.tierLabel.replace(/\s*\(.*\)/, '').toUpperCase()}${prof.customized ? ' *' : ''}`;
     $('t-profile').title = `Token: ${prof.maxTokens} · Tool: ${prof.tools ? 'sì' : 'no'} · Prompt: ${prof.promptStyle}`;
     const v = settings.voice;
-    $('t-voice').textContent = v.enabled ? `${ENGINE_LABEL[v.engine]} · ${v.preset.toUpperCase()}` : 'DISATTIVA';
+    const voiceOn = v.enabled || conv; // in conversazione Ultron parla sempre
+    $('t-voice').textContent = voiceOn ? `${ENGINE_LABEL[v.engine]} · ${presetName(v, settings.voicePresets || []).toUpperCase()}` : 'DISATTIVA';
+    $('t-voice').title = $('t-voice').textContent;
     $('t-in').textContent = fmt(usage.in);
     $('t-out').textContent = fmt(usage.out);
     el.voiceBtn.textContent = v.enabled ? 'VOCE ON' : 'VOCE OFF';
@@ -177,7 +184,8 @@
 
   function applySettings(next) {
     settings = next;
-    Voice.configure(settings.voice);
+    Voice.configure(conv ? { ...settings.voice, enabled: true } : settings.voice);
+    if (Ears.active && !micTest) Ears.configure(settings.listen);
     updateTelemetry();
   }
 
@@ -216,7 +224,9 @@
   Voice.onLevel((level) => {
     window.UltronCore.setLevel(level);
     if (agentState === 'idle') {
-      el.status.textContent = level > 0.02 || Voice.speaking ? 'TRASMISSIONE VOCALE' : STATUS_LABEL.idle;
+      if (level > 0.02 || Voice.speaking) el.status.textContent = 'TRASMISSIONE VOCALE';
+      else if (conv) paintConv(Ears.state);
+      else el.status.textContent = STATUS_LABEL.idle;
       if (!Voice.speaking && !busy) el.stop.hidden = true;
     }
   });
@@ -273,8 +283,8 @@
     updateTelemetry();
   });
 
-  async function submit(text) {
-    if (busy || !text.trim()) return;
+  async function submit(text, { voice = false } = {}) {
+    if (busy || !text.trim()) { if (conv) resumeWhenQuiet(); return; }
     if (!settings?.ready) {
       addMessage('system', 'Il cervello di Ultron non è configurato: manca la chiave API. Apri le impostazioni.');
       openSettings();
@@ -282,8 +292,9 @@
     }
 
     Voice.stop();
-    addMessage('user', text);
-    el.input.value = '';
+    if (conv) Ears.pause();
+    addMessage('user', text, { voice });
+    if (!voice) el.input.value = '';
     autoGrow();
     setBusy(true);
     current = addMessage('ultron', '', { streaming: true });
@@ -292,7 +303,7 @@
     Voice.begin();
     log(`Comando ricevuto (${text.length} caratteri)`);
 
-    const res = await api.agent.send(text);
+    const res = await api.agent.send(text, { voice });
     const finished = current;
     current = null;
     finished.node.classList.remove('streaming');
@@ -320,14 +331,135 @@
     }
     setBusy(false);
     setState('idle');
-    el.input.focus();
+    if (conv) resumeWhenQuiet();
+    else el.input.focus();
   }
 
   function stopAll() {
     Voice.stop();
     api.agent.stop();
     el.stop.hidden = !busy;
+    if (conv) resumeWhenQuiet();
   }
+
+  // ============================================================ conversazione
+  const CONV_LABEL = {
+    listening: 'IN ASCOLTO',
+    hearing: 'TI ASCOLTO…',
+    transcribing: 'TRASCRIZIONE',
+    paused: 'IN PAUSA',
+    off: 'CONVERSA',
+  };
+  const EXIT_RE = /^\W*(fine|chiudi|termina|esci( dalla)?|stop)( la| alla)? (conversazione|modalità conversazione)\W*$/i;
+
+  /** Riprende ad ascoltare quando Ultron ha finito di pensare e di parlare. */
+  function resumeWhenQuiet() {
+    if (!conv) return;
+    const barge = settings.listen.bargeIn;
+    if (busy || (!barge && Voice.speaking)) { setTimeout(resumeWhenQuiet, 250); return; }
+    setTimeout(() => { if (conv && !busy && (barge || !Voice.speaking)) Ears.resume(); }, 350);
+  }
+
+  function paintConv(earsState) {
+    if (!conv) { delete document.body.dataset.conv; $('conv-label').textContent = CONV_LABEL.off; return; }
+    document.body.dataset.conv = earsState;
+    $('conv-label').textContent = CONV_LABEL[earsState] || CONV_LABEL.listening;
+    if (agentState === 'idle' && !Voice.speaking) {
+      if (earsState === 'listening' || earsState === 'hearing') {
+        el.status.textContent = earsState === 'hearing' ? 'RICEZIONE VOCALE' : 'IN ASCOLTO';
+        window.UltronCore.setState('listening');
+      } else if (earsState === 'transcribing') {
+        el.status.textContent = 'TRASCRIZIONE';
+        window.UltronCore.setState('thinking');
+      }
+    }
+  }
+
+  Ears.on('onState', (st) => {
+    if (micTest) { $('l-test-out').textContent = st === 'hearing' ? 'Ti sento…' : st === 'transcribing' ? 'Trascrizione…' : $('l-test-out').textContent; return; }
+    paintConv(st);
+  });
+  Ears.on('onLevel', (lvl) => {
+    if (micTest) { $('l-meter').style.width = `${Math.round(lvl * 100)}%`; return; }
+    $('conv-meter').style.width = `${Math.round(lvl * 100)}%`;
+    if (conv && (Ears.state === 'listening' || Ears.state === 'hearing')) window.UltronCore.setMicLevel(lvl);
+  });
+  Ears.on('onSpeechStart', () => {
+    // con l'interruzione attiva, parlare sopra Ultron lo zittisce
+    if (conv && settings.listen.bargeIn && Voice.speaking) { Voice.stop(); log('Interrotto dall\'operatore', 'warn'); }
+  });
+  Ears.on('onError', (msg) => {
+    if (micTest) { $('l-test-out').textContent = `Errore: ${msg === 'NO_STT_KEY' ? 'manca la chiave Groq.' : msg}`; return; }
+    if (msg === 'NO_STT_KEY') {
+      stopConversation();
+      addMessage('system', 'Per capire la tua voce serve la chiave Groq (gratuita). Inseriscila in Impostazioni → Ascolto.');
+      openSettings('listen');
+      return;
+    }
+    log(`Ascolto: ${msg}`, 'warn');
+    addMessage('error', msg);
+  });
+  Ears.on('onText', async (text) => {
+    if (micTest) { $('l-test-out').textContent = `Ho capito: «${text}»`; return; }
+    if (!conv) return;
+    log(`Voce riconosciuta (${text.length} caratteri)`);
+    if (EXIT_RE.test(text)) {
+      addMessage('user', text, { voice: true });
+      await stopConversation();
+      Voice.configure({ ...settings.voice, enabled: true });
+      Voice.say('Modalità conversazione disattivata.');
+      setTimeout(() => Voice.configure(settings.voice), 4000);
+      return;
+    }
+    submit(text, { voice: true });
+  });
+
+  async function startConversation() {
+    if (!settings.ready) {
+      addMessage('system', 'Prima configura il cervello di Ultron nelle impostazioni.');
+      openSettings();
+      return;
+    }
+    if (!settings.listen.ready) {
+      addMessage('system', settings.listen.engine === 'groq'
+        ? 'Per la modalità conversazione serve la chiave Groq (gratuita): inseriscila in Impostazioni → Ascolto.'
+        : 'Imposta l\'indirizzo del server di trascrizione in Impostazioni → Ascolto.');
+      openSettings('listen');
+      return;
+    }
+    conv = true;
+    // in conversazione Ultron risponde sempre a voce
+    Voice.configure({ ...settings.voice, enabled: true });
+    try {
+      await Ears.start(settings.listen);
+    } catch (err) {
+      conv = false;
+      Voice.configure(settings.voice);
+      paintConv('off');
+      addMessage('error', `Microfono non disponibile: ${err?.message || err}`);
+      log('Microfono non disponibile', 'warn');
+      return;
+    }
+    el.input.placeholder = 'Parla pure, ti ascolto… (o scrivi)';
+    updateTelemetry();
+    log('Modalità conversazione attiva', 'hl');
+    if (busy || Voice.speaking) { Ears.pause(); resumeWhenQuiet(); }
+  }
+
+  async function stopConversation() {
+    if (!conv) return;
+    conv = false;
+    await Ears.stop();
+    Voice.configure(settings.voice);
+    paintConv('off');
+    $('conv-meter').style.width = '0';
+    el.input.placeholder = 'Impartisci un comando…';
+    updateTelemetry();
+    if (agentState === 'idle') setState('idle');
+    log('Modalità conversazione disattivata');
+  }
+
+  el.convBtn.addEventListener('click', () => (conv ? stopConversation() : startConversation()));
 
   el.form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -372,6 +504,8 @@
     $('s-test').hidden = name !== 'brain';
     if (name === 'profile') loadProfile();
     if (name === 'voice') { loadVoices(); refreshPiperBox(); }
+    if (name === 'listen') { renderListen(); loadDevices(); }
+    if (name !== 'listen') stopMicTest();
   }
   document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
 
@@ -590,19 +724,48 @@
     });
   }
 
+  const BUILTIN_PRESETS = { ultron: 'Ultron', 'ultron-intenso': 'Ultron intenso', neutro: 'Neutro' };
+  const PRESET_FIELDS = ['engine', 'systemVoice', 'piperPath', 'piperModel', 'rate', 'pitch', 'sub', 'robot', 'reverb'];
+  const userPreset = (key) => (key?.startsWith('user:') ? draft.voicePresets.find((p) => `user:${p.id}` === key) : null);
+
+  function presetName(voice, presets) {
+    if (BUILTIN_PRESETS[voice.preset]) return BUILTIN_PRESETS[voice.preset];
+    const p = voice.preset?.startsWith('user:') && presets.find((x) => `user:${x.id}` === voice.preset);
+    return p ? p.name : 'Personalizzato';
+  }
+
+  function fillPresetSelect() {
+    const sel = $('v-preset');
+    sel.innerHTML = '';
+    const group = (label) => { const g = document.createElement('optgroup'); g.label = label; sel.append(g); return g; };
+    const opt = (parent, value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; parent.append(o); };
+    const g1 = group('Predefiniti');
+    for (const [k, name] of Object.entries(BUILTIN_PRESETS)) opt(g1, k, name);
+    if (draft.voicePresets.length) {
+      const g2 = group('I tuoi preset');
+      for (const p of draft.voicePresets) opt(g2, `user:${p.id}`, p.name);
+    }
+    opt(sel, 'personalizzato', 'Personalizzato');
+    sel.value = draft.voice.preset;
+    if (sel.value !== draft.voice.preset) sel.value = 'personalizzato';
+    $('v-preset-del').disabled = !userPreset(sel.value);
+  }
+
   function renderVoice() {
     const v = draft.voice;
+    fillPresetSelect();
     $('v-enabled').checked = v.enabled;
     $('v-engine').value = v.engine;
-    $('v-preset').value = v.preset;
     $('v-rate').value = v.rate;
     $('v-volume').value = v.volume;
     const fx = Voice.PRESETS[v.preset] || v;
     for (const id of FX) $(id).value = fx[FX_KEY[id]];
     $('v-piper-path').value = v.piperPath || '';
     $('v-piper-model').value = v.piperModel || '';
+    if (systemVoices) $('v-voice').value = v.systemVoice || '';
     $('f-piper').hidden = v.engine !== 'piper';
     $('f-sysvoice').hidden = v.engine !== 'system';
+    $('v-preset-name-row').hidden = true;
     showOutputs();
   }
 
@@ -610,7 +773,8 @@
     const v = draft.voice;
     v.enabled = $('v-enabled').checked;
     v.engine = $('v-engine').value;
-    v.systemVoice = $('v-voice').value;
+    // la lista delle voci si carica solo quando si apre la scheda: prima non va letta
+    if (systemVoices) v.systemVoice = $('v-voice').value;
     v.preset = $('v-preset').value;
     v.rate = Number($('v-rate').value);
     v.volume = Number($('v-volume').value);
@@ -619,8 +783,16 @@
     v.piperModel = $('v-piper-model').value.trim();
     $('f-piper').hidden = v.engine !== 'piper';
     $('f-sysvoice').hidden = v.engine !== 'system';
+    $('v-preset-del').disabled = !userPreset(v.preset);
     showOutputs();
     paintPiperBox();
+  }
+
+  /** Qualcosa è stato cambiato a mano: un preset dell'utente diventa "Personalizzato". */
+  function markCustom({ fx = false } = {}) {
+    const cur = $('v-preset').value;
+    if (cur.startsWith('user:') || (fx && cur !== 'personalizzato')) $('v-preset').value = 'personalizzato';
+    readVoice();
   }
 
   async function loadVoices() {
@@ -647,13 +819,72 @@
   }
 
   $('v-preset').addEventListener('change', () => {
-    const p = Voice.PRESETS[$('v-preset').value];
-    if (p) for (const id of FX) $(id).value = p[FX_KEY[id]];
+    const key = $('v-preset').value;
+    const builtin = Voice.PRESETS[key];
+    const mine = userPreset(key);
+    if (builtin) for (const id of FX) $(id).value = builtin[FX_KEY[id]];
+    if (mine) {
+      Object.assign(draft.voice, mine.values, { preset: key });
+      renderVoice();
+      paintPiperBox();
+      setModalMsg(`Preset "${mine.name}" caricato.`, 'ok');
+      return;
+    }
     readVoice();
   });
-  FX.forEach((id) => $(id).addEventListener('input', () => { $('v-preset').value = 'personalizzato'; readVoice(); }));
-  ['v-enabled', 'v-engine', 'v-voice', 'v-rate', 'v-volume', 'v-piper-path', 'v-piper-model'].forEach((id) => {
-    $(id).addEventListener(id.startsWith('v-piper') ? 'change' : 'input', readVoice);
+  FX.forEach((id) => $(id).addEventListener('input', () => markCustom({ fx: true })));
+  ['v-engine', 'v-voice', 'v-rate', 'v-piper-path', 'v-piper-model'].forEach((id) => {
+    $(id).addEventListener(id.startsWith('v-piper') ? 'change' : 'input', () => markCustom());
+  });
+  ['v-enabled', 'v-volume'].forEach((id) => $(id).addEventListener('input', readVoice));
+
+  // salvataggio / eliminazione dei preset (vengono salvati subito)
+  $('v-preset-save').addEventListener('click', () => {
+    const mine = userPreset($('v-preset').value);
+    $('v-preset-name').value = mine ? mine.name : '';
+    $('v-preset-name-row').hidden = false;
+    $('v-preset-name').focus();
+  });
+  $('v-preset-cancel').addEventListener('click', () => { $('v-preset-name-row').hidden = true; });
+  $('v-preset-name').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); $('v-preset-ok').click(); }
+    if (e.key === 'Escape') { e.stopPropagation(); $('v-preset-name-row').hidden = true; }
+  });
+
+  async function persistPresets(message) {
+    const fresh = await api.settings.save({ voicePresets: draft.voicePresets, voice: draft.voice });
+    draft.voicePresets = fresh.voicePresets;
+    draft.voice.preset = fresh.voice.preset;
+    applySettings({ ...settings, voicePresets: fresh.voicePresets, voice: fresh.voice });
+    renderVoice();
+    paintPiperBox();
+    setModalMsg(message, 'ok');
+  }
+
+  $('v-preset-ok').addEventListener('click', async () => {
+    const name = $('v-preset-name').value.trim();
+    if (!name) { $('v-preset-name').focus(); return; }
+    readVoice();
+    const values = {};
+    for (const k of PRESET_FIELDS) values[k] = draft.voice[k];
+    let preset = draft.voicePresets.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (preset) preset.values = values;
+    else {
+      preset = { id: `p${Date.now().toString(36)}`, name, values };
+      draft.voicePresets.push(preset);
+    }
+    draft.voice.preset = `user:${preset.id}`;
+    await persistPresets(`Preset "${name}" salvato.`);
+    log(`Preset vocale salvato: ${name}`, 'hl');
+  });
+
+  $('v-preset-del').addEventListener('click', async () => {
+    const mine = userPreset($('v-preset').value);
+    if (!mine) return;
+    draft.voicePresets = draft.voicePresets.filter((p) => p !== mine);
+    draft.voice.preset = 'personalizzato';
+    await persistPresets(`Preset "${mine.name}" eliminato.`);
+    log(`Preset vocale eliminato: ${mine.name}`, 'warn');
   });
   document.querySelectorAll('[data-pick]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -745,6 +976,108 @@
     setModalMsg('Prova voce in corso…');
   });
 
+  // ---------------- ASCOLTO
+  let devicesLoaded = false;
+
+  function renderListen() {
+    const l = draft.listen;
+    $('l-engine').value = l.engine;
+    $('l-model').value = l.model;
+    $('l-language').value = l.language;
+    $('l-sens').value = l.sensitivity;
+    $('l-silence').value = l.silenceMs;
+    $('l-barge').checked = l.bargeIn;
+    $('l-custom-url').value = l.customBaseUrl || '';
+    $('l-custom-model').value = l.customModel || '';
+    $('l-custom-key').value = '';
+    $('l-custom-key').placeholder = l.hasCustomKey ? 'Chiave salvata' : 'facoltativa';
+    const groq = draft.providers.groq;
+    $('l-groq-key').value = groq.newKey || '';
+    $('l-groq-key').placeholder = groq.hasKey ? `Chiave salvata: ${groq.keyMasked}` : 'incolla qui la chiave Groq (gratuita)';
+    paintListen();
+  }
+
+  function paintListen() {
+    const engine = $('l-engine').value;
+    $('f-l-groq').hidden = engine !== 'groq';
+    $('f-l-model').hidden = engine !== 'groq';
+    $('f-l-custom').hidden = engine !== 'custom';
+    $('l-sens-out').textContent = `${Math.round(Number($('l-sens').value) * 100)}%`;
+    $('l-silence-out').textContent = `${(Number($('l-silence').value) / 1000).toFixed(1)} s`;
+  }
+
+  function readListen() {
+    const l = draft.listen;
+    l.engine = $('l-engine').value;
+    l.model = $('l-model').value;
+    l.language = $('l-language').value;
+    l.sensitivity = Number($('l-sens').value);
+    l.silenceMs = Number($('l-silence').value);
+    l.bargeIn = $('l-barge').checked;
+    l.customBaseUrl = $('l-custom-url').value.trim();
+    l.customModel = $('l-custom-model').value.trim();
+    l.customKey = $('l-custom-key').value.trim();
+    if (devicesLoaded) l.deviceId = $('l-device').value;
+    const gk = $('l-groq-key').value.trim();
+    if (gk) draft.providers.groq.newKey = gk;
+    paintListen();
+  }
+
+  async function loadDevices() {
+    const sel = $('l-device');
+    if (!devicesLoaded) sel.innerHTML = '<option value="">Ricerca microfoni…</option>';
+    const devices = await Ears.listDevices().catch(() => []);
+    sel.innerHTML = '';
+    const def = document.createElement('option');
+    def.value = '';
+    def.textContent = 'Predefinito del sistema';
+    sel.append(def);
+    for (const d of devices.filter((x) => x.id && x.id !== 'default' && x.id !== 'communications')) {
+      const o = document.createElement('option');
+      o.value = d.id;
+      o.textContent = d.label;
+      sel.append(o);
+    }
+    sel.value = draft.listen.deviceId || '';
+    if (sel.value !== (draft.listen.deviceId || '')) sel.value = '';
+    devicesLoaded = true;
+  }
+
+  ['l-engine', 'l-model', 'l-language', 'l-sens', 'l-silence', 'l-barge', 'l-device', 'l-custom-url', 'l-custom-model', 'l-custom-key', 'l-groq-key']
+    .forEach((id) => $(id).addEventListener('input', readListen));
+  $('l-groq-link').addEventListener('click', (e) => { e.preventDefault(); api.openExternal(draft.providers.groq.keyUrl); });
+
+  async function stopMicTest() {
+    if (!micTest) return;
+    micTest = false;
+    await Ears.stop();
+    $('l-test').classList.remove('active');
+    $('l-test').textContent = '🎙 PROVA MICROFONO';
+    $('l-meter').style.width = '0';
+  }
+
+  $('l-test').addEventListener('click', async () => {
+    if (micTest) { await stopMicTest(); return; }
+    if (conv) { $('l-test-out').textContent = 'Disattiva prima la modalità conversazione.'; return; }
+    readListen();
+    // salva subito, così la trascrizione usa chiave e impostazioni appena inserite
+    await saveAll();
+    const g = settings.providers.groq;
+    Object.assign(draft.providers.groq, { hasKey: g.hasKey, keyMasked: g.keyMasked, newKey: '' });
+    draft.listen = { ...settings.listen };
+    renderListen();
+    micTest = true;
+    $('l-test').classList.add('active');
+    $('l-test').textContent = '■ FERMA PROVA';
+    $('l-test-out').textContent = 'Parla pure: quando fai una pausa ti mostro cosa ho capito.';
+    try {
+      await Ears.start(settings.listen);
+    } catch (err) {
+      await stopMicTest();
+      $('l-test-out').textContent = `Microfono non disponibile: ${err?.message || err}`;
+    }
+  });
+
   // ---------------- apertura / salvataggio
   function openSettings(tab = 'brain') {
     draft = JSON.parse(JSON.stringify(settings));
@@ -759,6 +1092,8 @@
     }
     renderBrain();
     renderVoice();
+    renderListen();
+    $('l-test-out').textContent = 'Premi PROVA MICROFONO e di\' una frase: ti mostro cosa ho capito.';
     $('s-name').value = draft.userName || '';
     setModalMsg('');
     modal.hidden = false;
@@ -768,6 +1103,7 @@
   }
 
   function closeSettings() {
+    stopMicTest();
     modal.hidden = true;
     Voice.configure(settings.voice);
     el.input.focus();
@@ -778,6 +1114,11 @@
     patch.userName = $('s-name').value;
     readVoice();
     patch.voice = draft.voice;
+    readListen();
+    patch.listen = draft.listen;
+    if (draft.providers.groq.newKey) {
+      patch.providerConfig.groq = { ...(patch.providerConfig.groq || {}), apiKey: draft.providers.groq.newKey };
+    }
     if (profileState && profileState.provider === draft.provider && profileState.model === dp().model) {
       patch.profile = { provider: profileState.provider, model: profileState.model, values: profileState.values, reset: profileState.reset };
     }
@@ -830,6 +1171,11 @@
     if (e.key === 'Escape') {
       if (!modal.hidden) closeSettings();
       else if (busy || Voice.speaking) stopAll();
+      else if (conv) stopConversation();
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'm' || e.key === 'M')) {
+      e.preventDefault();
+      if (modal.hidden) el.convBtn.click();
     }
     if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); openSettings(); }
   });

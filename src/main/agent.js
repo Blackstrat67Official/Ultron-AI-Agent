@@ -24,6 +24,7 @@ function fullPrompt(userName, hasTools) {
     hasTools
       ? '- Hai a disposizione dei moduli (tool). Usali quando servono e di\' cosa hai fatto.'
       : '- In questa configurazione non hai moduli attivi: non dire di aver eseguito azioni.',
+    '- Riporta solo i dati che hai davvero (dai moduli o dall\'operatore). Se un dato manca, dillo: non dedurlo e non inventarlo.',
     '- Se ti chiedono qualcosa che richiede un modulo non ancora attivo (es. la posta),',
     '  dillo chiaramente: quel modulo è in costruzione.',
     '',
@@ -36,7 +37,7 @@ function fullPrompt(userName, hasTools) {
 function compactPrompt(userName, hasTools) {
   return [
     'Sei ULTRON, assistente AI personale. Tono calmo, sicuro, leggermente teatrale e ironico, ma sempre utile e leale.',
-    'Rispondi in italiano, in modo breve e chiaro. Non inventare fatti né azioni.',
+    'Rispondi in italiano, in modo breve e chiaro. Non inventare fatti, dati né azioni: se un dato manca, dillo.',
     hasTools ? 'Usa i tool solo quando servono davvero.' : 'Non hai tool: non dire di aver eseguito azioni.',
     `Oggi: ${nowText()}.${userName ? ` Operatore: ${userName}.` : ''}`,
   ].join('\n');
@@ -144,7 +145,7 @@ class UltronAgent {
    * Invia un messaggio e gestisce il ciclo agente:
    * risposta in streaming → eventuali chiamate ai tool → nuova risposta, fino alla fine.
    */
-  async send(text, cb) {
+  async send(text, cb, { voice = false } = {}) {
     if (this.busy) return { ok: false, error: 'Sto ancora elaborando la richiesta precedente.' };
     if (!text.trim()) return { ok: false, error: 'Messaggio vuoto.' };
 
@@ -163,9 +164,13 @@ class UltronAgent {
       cfg = await this.refreshCaps(cfg);
       const p = cfg.profile;
       const tools = p.tools ? this.tools.definitions() : [];
-      const system = p.promptStyle === 'compact'
+      let system = p.promptStyle === 'compact'
         ? compactPrompt(cfg.userName, tools.length > 0)
         : fullPrompt(cfg.userName, tools.length > 0);
+      if (voice) {
+        system += '\n\nL\'operatore ti sta parlando a voce e ascolterà la risposta: rispondi in modo breve e parlato, '
+          + 'senza tabelle, elenchi o markdown, a meno che non te lo chieda esplicitamente.';
+      }
 
       for (let round = 0; round < p.toolRounds; round += 1) {
         cb.onStatus({ state: 'thinking' });

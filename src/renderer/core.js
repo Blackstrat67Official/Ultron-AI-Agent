@@ -12,6 +12,7 @@
     thinking: { speed: 1.6,  energy: 0.8,  scan: 1 },
     working:  { speed: 2.4,  energy: 0.9,  scan: 1 },
     speaking: { speed: 0.8,  energy: 1.0,  scan: 0 },
+    listening: { speed: 0.25, energy: 0.6, scan: 0 },
   };
 
   const HUD_LEFT = ['SINC. NEURALE', 'MATRICE', 'COERENZA'];
@@ -23,6 +24,9 @@
   let rot = 0;
   const cur = { speed: 0.35, energy: 0.45, scan: 0, amp: 0 };
   let ampTarget = 0;
+  let micTarget = 0;
+  let micAmp = 0;
+  let listenMix = 0; // 0 = barre rosse (Ultron), 1 = barre argento (operatore)
   const bars = new Float32Array(120);
   const particles = [];
   const hudValues = { left: [98.2, 74.0, 99.1], right: [12.4, 31.0, 100.0] };
@@ -56,6 +60,9 @@
     cur.scan = lerp(cur.scan, p.scan, k);
     ampTarget *= Math.pow(0.08, dt);
     cur.amp = lerp(cur.amp, ampTarget, 1 - Math.pow(0.0005, dt));
+    micTarget *= Math.pow(0.05, dt);
+    micAmp = lerp(micAmp, micTarget, 1 - Math.pow(0.0005, dt));
+    listenMix = lerp(listenMix, state === 'listening' ? 1 : 0, 1 - Math.pow(0.01, dt));
     rot += dt * cur.speed;
 
     draw(dt);
@@ -175,12 +182,17 @@
     const n = bars.length;
     for (let i = 0; i < n; i += 1) {
       const noise = 0.5 + 0.5 * Math.sin(t * 6 + i * 0.7) * Math.cos(t * 3.3 + i * 0.23);
-      const target = 0.04 + cur.amp * (0.25 + 0.75 * noise) + 0.03 * e * noise;
+      const amp = cur.amp * (1 - listenMix) + micAmp * listenMix;
+      const target = 0.04 + amp * (0.25 + 0.75 * noise) + 0.03 * e * noise;
       bars[i] = lerp(bars[i], target, 0.25);
       const a = (i / n) * TAU - Math.PI / 2;
       const r1 = R * 0.6;
       const r2 = r1 + R * 0.22 * bars[i] * 1.6;
-      ctx.strokeStyle = `rgba(255, ${60 + 120 * bars[i]}, ${70 + 40 * bars[i]}, ${0.35 + 0.6 * Math.min(1, bars[i] * 2)})`;
+      const alpha = 0.35 + 0.6 * Math.min(1, bars[i] * 2);
+      const rr = Math.round(255 - 45 * listenMix);
+      const gg = Math.round((60 + 120 * bars[i]) * (1 - listenMix) + (200 + 30 * bars[i]) * listenMix);
+      const bb = Math.round((70 + 40 * bars[i]) * (1 - listenMix) + (215 + 30 * bars[i]) * listenMix);
+      ctx.strokeStyle = `rgba(${rr}, ${gg}, ${bb}, ${alpha})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
@@ -302,11 +314,15 @@
     setState(s) { state = PROFILES[s] ? s : 'idle'; },
     /** Da chiamare a ogni frammento di testo ricevuto: fa "parlare" il nucleo. */
     pulse(strength = 1) { ampTarget = Math.min(1, ampTarget + 0.18 * strength); },
+    /** Livello del microfono (0–1): in ascolto le barre seguono la voce dell'operatore. */
+    setMicLevel(level) { micTarget = Math.max(micTarget, Math.min(1, level)); },
     /** Livello audio reale della voce (0–1): il nucleo "parla" a tempo. */
     setLevel(level) {
       ampTarget = Math.max(ampTarget, Math.min(1, level));
       if (level > 0.02 && state !== 'speaking') state = 'speaking';
-      else if (level <= 0.02 && state === 'speaking' && !document.body.dataset.state?.match(/thinking|working|speaking/)) state = 'idle';
+      else if (level <= 0.02 && state === 'speaking' && !document.body.dataset.state?.match(/thinking|working|speaking/)) {
+        state = document.body.dataset.conv === 'listening' ? 'listening' : 'idle';
+      }
     },
   };
 })();

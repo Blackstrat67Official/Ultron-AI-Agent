@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld('ultron', {
     list: () => ipcRenderer.invoke('modules:list'),
   },
   agent: {
-    send: (text) => ipcRenderer.invoke('agent:send', text),
+    send: (text, opts) => ipcRenderer.invoke('agent:send', text, opts),
     stop: () => ipcRenderer.invoke('agent:stop'),
     reset: () => ipcRenderer.invoke('agent:reset'),
     test: () => ipcRenderer.invoke('agent:test'),
@@ -45,6 +45,9 @@ contextBridge.exposeInMainWorld('ultron', {
     piperStatus: () => ipcRenderer.invoke('piper:status'),
     piperInstall: () => ipcRenderer.invoke('piper:install'),
     onPiperProgress: (cb) => subscribe('piper:progress', cb),
+  },
+  listen: {
+    transcribe: (wav) => ipcRenderer.invoke('listen:transcribe', wav),
   },
   platform: process.platform,
 });

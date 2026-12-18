@@ -27,6 +27,22 @@ const VOICE_DEFAULTS = {
   volume: 0.9,
 };
 
+const LISTEN_DEFAULTS = {
+  engine: 'groq', // groq | custom
+  model: 'whisper-large-v3-turbo',
+  language: 'it',
+  customBaseUrl: 'http://localhost:8000/v1',
+  customModel: 'whisper-1',
+  customKeyEnc: '',
+  customKeyPlain: '',
+  deviceId: '',
+  sensitivity: 0.5, // 0 = serve parlare forte, 1 = capta anche i sussurri
+  silenceMs: 1100, // pausa che chiude la frase
+  bargeIn: false, // parlare sopra Ultron per interromperlo
+};
+
+const PRESET_FIELDS = ['engine', 'systemVoice', 'piperPath', 'piperModel', 'rate', 'pitch', 'sub', 'robot', 'reverb'];
+
 function defaults() {
   const providers = {};
   for (const p of Object.values(PROVIDERS)) {
@@ -40,6 +56,8 @@ function defaults() {
     modelCaps: {}, // "provider:modello" → capacità scoperte (es. tool)
     userName: '',
     voice: { ...VOICE_DEFAULTS },
+    voicePresets: [], // preset salvati dall'operatore
+    listen: { ...LISTEN_DEFAULTS },
   };
 }
 
@@ -54,7 +72,13 @@ function migrate(raw) {
   const s = defaults();
   if (!raw || typeof raw !== 'object') return s;
   if (raw.version === 2) {
-    const merged = { ...s, ...raw, voice: { ...VOICE_DEFAULTS, ...(raw.voice || {}) } };
+    const merged = {
+      ...s,
+      ...raw,
+      voice: { ...VOICE_DEFAULTS, ...(raw.voice || {}) },
+      listen: { ...LISTEN_DEFAULTS, ...(raw.listen || {}) },
+      voicePresets: Array.isArray(raw.voicePresets) ? raw.voicePresets : [],
+    };
     merged.providers = { ...s.providers };
     for (const id of Object.keys(s.providers)) merged.providers[id] = { ...s.providers[id], ...(raw.providers?.[id] || {}) };
     return merged;
@@ -181,6 +205,16 @@ function getPublic() {
     profile: getProfile(s.provider, active.model),
     userName: s.userName,
     voice: { ...s.voice },
+    voicePresets: s.voicePresets.map((p) => ({ ...p, values: { ...p.values } })),
+    listen: (() => {
+      const { customKeyEnc, customKeyPlain, ...rest } = s.listen;
+      const l = getListen();
+      return {
+        ...rest,
+        hasCustomKey: Boolean(customKeyEnc || customKeyPlain),
+        ready: l.engine === 'groq' ? Boolean(l.apiKey) : Boolean(l.baseUrl),
+      };
+    })(),
     encryptionAvailable: safeStorage.isEncryptionAvailable(),
   };
 }
@@ -188,22 +222,75 @@ function getPublic() {
 // ---------------------------------------------------------------- scrittura
 const clamp = (n, a, b, d) => (Number.isFinite(Number(n)) ? Math.min(b, Math.max(a, Number(n))) : d);
 
-function saveVoice(v = {}) {
-  const cur = load().voice;
+/** Valida i campi della voce partendo da `cur` e restituisce un nuovo oggetto. */
+function cleanVoice(cur, v = {}) {
   const out = { ...cur };
   if (typeof v.enabled === 'boolean') out.enabled = v.enabled;
   if (['system', 'piper', 'browser'].includes(v.engine)) out.engine = v.engine;
   if (typeof v.systemVoice === 'string') out.systemVoice = v.systemVoice.slice(0, 200);
   if (typeof v.piperPath === 'string') out.piperPath = v.piperPath.slice(0, 1000);
   if (typeof v.piperModel === 'string') out.piperModel = v.piperModel.slice(0, 1000);
-  if (['ultron', 'ultron-intenso', 'neutro', 'personalizzato'].includes(v.preset)) out.preset = v.preset;
+  if (['ultron', 'ultron-intenso', 'neutro', 'personalizzato'].includes(v.preset) || /^user:[\w-]{1,40}$/.test(v.preset || '')) {
+    out.preset = v.preset;
+  }
   if (v.rate != null) out.rate = clamp(v.rate, 0.5, 2, cur.rate);
   if (v.pitch != null) out.pitch = clamp(v.pitch, 0.5, 1.2, cur.pitch);
   if (v.sub != null) out.sub = clamp(v.sub, 0, 1, cur.sub);
   if (v.robot != null) out.robot = clamp(v.robot, 0, 1, cur.robot);
   if (v.reverb != null) out.reverb = clamp(v.reverb, 0, 1, cur.reverb);
   if (v.volume != null) out.volume = clamp(v.volume, 0, 1, cur.volume);
-  load().voice = out;
+  return out;
+}
+
+function saveVoice(v = {}) {
+  load().voice = cleanVoice(load().voice, v);
+}
+
+function sanitizePresets(list) {
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  for (const p of list.slice(0, 40)) {
+    if (!p || typeof p.name !== 'string' || !p.name.trim()) continue;
+    const id = /^[\w-]{1,40}$/.test(p.id || '') ? p.id : `p${Date.now().toString(36)}${out.length}`;
+    const checked = cleanVoice(VOICE_DEFAULTS, p.values || {});
+    const clean = {};
+    for (const k of PRESET_FIELDS) clean[k] = checked[k];
+    out.push({ id, name: p.name.trim().slice(0, 40), values: clean });
+  }
+  return out;
+}
+
+function saveListen(l = {}) {
+  const cur = load().listen;
+  if (['groq', 'custom'].includes(l.engine)) cur.engine = l.engine;
+  if (['whisper-large-v3-turbo', 'whisper-large-v3'].includes(l.model)) cur.model = l.model;
+  if (typeof l.language === 'string' && /^(auto|[a-z]{2})$/.test(l.language)) cur.language = l.language;
+  if (typeof l.customBaseUrl === 'string' && (!l.customBaseUrl || /^https?:\/\//i.test(l.customBaseUrl.trim()))) cur.customBaseUrl = l.customBaseUrl.trim();
+  if (typeof l.customModel === 'string') cur.customModel = l.customModel.trim().slice(0, 100);
+  if (typeof l.customKey === 'string' && l.customKey.trim()) {
+    const k = l.customKey.trim();
+    cur.customKeyEnc = '';
+    cur.customKeyPlain = '';
+    if (safeStorage.isEncryptionAvailable()) cur.customKeyEnc = safeStorage.encryptString(k).toString('base64');
+    else cur.customKeyPlain = k;
+  }
+  if (typeof l.deviceId === 'string') cur.deviceId = l.deviceId.slice(0, 300);
+  if (l.sensitivity != null) cur.sensitivity = clamp(l.sensitivity, 0, 1, cur.sensitivity);
+  if (l.silenceMs != null) cur.silenceMs = Math.round(clamp(l.silenceMs, 500, 3000, cur.silenceMs));
+  if (typeof l.bargeIn === 'boolean') cur.bargeIn = l.bargeIn;
+}
+
+/** Configurazione per la trascrizione (usata dal processo principale). */
+function getListen() {
+  const l = load().listen;
+  if (l.engine === 'groq') {
+    return { engine: 'groq', baseUrl: PROVIDERS.groq.baseUrl, apiKey: getKey('groq'), model: l.model, language: l.language };
+  }
+  let key = l.customKeyPlain || '';
+  if (l.customKeyEnc && safeStorage.isEncryptionAvailable()) {
+    try { key = safeStorage.decryptString(Buffer.from(l.customKeyEnc, 'base64')); } catch { key = ''; }
+  }
+  return { engine: 'custom', baseUrl: l.customBaseUrl, apiKey: key, model: l.customModel || 'whisper-1', language: l.language };
 }
 
 /**
@@ -244,6 +331,11 @@ function save(patch = {}) {
   }
 
   if (patch.voice) saveVoice(patch.voice);
+  if (patch.voicePresets) {
+    const list = sanitizePresets(patch.voicePresets);
+    if (list) s.voicePresets = list;
+  }
+  if (patch.listen) saveListen(patch.listen);
   persist();
   return getPublic();
 }
@@ -254,4 +346,4 @@ function clearKey(providerId) {
   return getPublic();
 }
 
-module.exports = { getPublic, getActive, getProfile, setCaps, save, clearKey, getKey, load };
+module.exports = { getPublic, getActive, getProfile, setCaps, save, clearKey, getKey, getListen, load };

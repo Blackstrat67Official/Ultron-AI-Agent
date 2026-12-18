@@ -20,7 +20,7 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
       <span class="brand-name">ULTRON</span>
-      <span class="brand-sub">// SISTEMA COGNITIVO v0.2</span>
+      <span class="brand-sub">// SISTEMA COGNITIVO v0.3</span>
     </div>
     <div class="titlebar-center" id="clock">--:--:--</div>
     <div class="window-controls">
@@ -74,6 +74,9 @@
       <form class="command" id="command-form" autocomplete="off">
         <span class="prompt">ULTRON&gt;</span>
         <textarea id="command-input" rows="1" placeholder="Impartisci un comando…" spellcheck="false"></textarea>
+        <button type="button" class="btn btn-conv" id="btn-conv" title="Modalità conversazione: parla con Ultron a voce (Ctrl+M)">
+          <span class="conv-dot"></span><span id="conv-label">CONVERSA</span><span class="conv-meter"><i id="conv-meter"></i></span>
+        </button>
         <button type="button" class="btn btn-voice" id="btn-voice" title="Attiva/disattiva la voce">VOCE ON</button>
         <button type="button" class="btn btn-stop" id="btn-stop" hidden>■ INTERROMPI</button>
         <button type="submit" class="btn btn-primary" id="btn-send">INVIA</button>
@@ -106,6 +109,7 @@
         <button type="button" class="tab active" data-tab="brain" role="tab">CERVELLO</button>
         <button type="button" class="tab" data-tab="profile" role="tab">PROFILO MODELLO</button>
         <button type="button" class="tab" data-tab="voice" role="tab">VOCE</button>
+        <button type="button" class="tab" data-tab="listen" role="tab">ASCOLTO</button>
         <button type="button" class="tab" data-tab="operator" role="tab">OPERATORE</button>
       </nav>
 
@@ -238,16 +242,21 @@
               <button type="button" class="btn btn-ghost btn-small" data-pick="v-piper-model">SFOGLIA</button>
             </div>
           </div>
+          <div class="field preset-field">
+            <span class="field-label">PRESET VOCE</span>
+            <div class="preset-row">
+              <select id="v-preset"></select>
+              <button type="button" class="btn btn-ghost btn-small" id="v-preset-save">＋ SALVA PRESET</button>
+              <button type="button" class="btn btn-ghost btn-small" id="v-preset-del">ELIMINA</button>
+            </div>
+            <div class="preset-row" id="v-preset-name-row" hidden>
+              <input type="text" id="v-preset-name" maxlength="40" placeholder="Nome del preset, es. Ultron notturno" spellcheck="false" />
+              <button type="button" class="btn btn-primary btn-small" id="v-preset-ok">CONFERMA</button>
+              <button type="button" class="btn btn-ghost btn-small" id="v-preset-cancel">ANNULLA</button>
+            </div>
+            <span class="field-hint">Un preset salva motore, voce di base, velocità ed effetti. Muovendo i cursori diventa "Personalizzato".</span>
+          </div>
           <div class="grid2">
-            <label class="field">
-              <span class="field-label">EFFETTO</span>
-              <select id="v-preset">
-                <option value="ultron">Ultron</option>
-                <option value="ultron-intenso">Ultron intenso</option>
-                <option value="neutro">Neutro</option>
-                <option value="personalizzato">Personalizzato</option>
-              </select>
-            </label>
             <label class="field"><span class="field-label">VELOCITÀ <output data-for="v-rate"></output></span><input type="range" id="v-rate" min="0.6" max="1.6" step="0.05" /></label>
             <label class="field"><span class="field-label">TONO <output data-for="v-pitch"></output></span><input type="range" class="fx" id="v-pitch" min="0.6" max="1.1" step="0.01" /></label>
             <label class="field"><span class="field-label">STRATO PROFONDO <output data-for="v-sub"></output></span><input type="range" class="fx" id="v-sub" min="0" max="1" step="0.05" /></label>
@@ -256,6 +265,59 @@
             <label class="field"><span class="field-label">VOLUME <output data-for="v-volume"></output></span><input type="range" id="v-volume" min="0" max="1" step="0.05" /></label>
           </div>
           <button type="button" class="btn btn-ghost btn-small" id="v-test">▶ PROVA VOCE</button>
+        </section>
+
+        <!-- ASCOLTO (modalità conversazione) -->
+        <section class="tab-panel" data-panel="listen" hidden>
+          <p class="field-hint">In modalità conversazione Ultron ti ascolta dal microfono, capisce cosa dici con Whisper, ti risponde a voce e torna ad ascoltarti. Con Groq la trascrizione è gratuita (con limiti) e non pesa sul PC.</p>
+          <div class="grid2">
+            <label class="field">
+              <span class="field-label">MOTORE DI TRASCRIZIONE</span>
+              <select id="l-engine">
+                <option value="groq">Groq Whisper (cloud, gratis)</option>
+                <option value="custom">Server compatibile OpenAI</option>
+              </select>
+            </label>
+            <label class="field" id="f-l-model">
+              <span class="field-label">MODELLO</span>
+              <select id="l-model">
+                <option value="whisper-large-v3-turbo">Whisper large v3 turbo (veloce)</option>
+                <option value="whisper-large-v3">Whisper large v3 (più preciso)</option>
+              </select>
+            </label>
+          </div>
+          <label class="field" id="f-l-groq">
+            <span class="field-label">CHIAVE GROQ</span>
+            <input type="password" id="l-groq-key" spellcheck="false" />
+            <span class="field-hint" id="l-groq-hint">È la stessa chiave del provider Groq: <a href="#" id="l-groq-link">dove la prendo →</a></span>
+          </label>
+          <div class="grid2" id="f-l-custom">
+            <label class="field"><span class="field-label">INDIRIZZO DEL SERVER</span><input type="text" id="l-custom-url" placeholder="http://localhost:8000/v1" spellcheck="false" /></label>
+            <label class="field"><span class="field-label">MODELLO</span><input type="text" id="l-custom-model" placeholder="whisper-1" spellcheck="false" /></label>
+            <label class="field span2"><span class="field-label">CHIAVE (FACOLTATIVA)</span><input type="password" id="l-custom-key" spellcheck="false" /></label>
+          </div>
+          <div class="grid2">
+            <label class="field">
+              <span class="field-label">LINGUA</span>
+              <select id="l-language">
+                <option value="it">Italiano</option>
+                <option value="en">Inglese</option>
+                <option value="auto">Automatica</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">MICROFONO</span>
+              <select id="l-device"></select>
+            </label>
+            <label class="field"><span class="field-label">SENSIBILITÀ <output id="l-sens-out"></output></span><input type="range" id="l-sens" min="0" max="1" step="0.05" /></label>
+            <label class="field"><span class="field-label">PAUSA DI FINE FRASE <output id="l-silence-out"></output></span><input type="range" id="l-silence" min="500" max="3000" step="100" /></label>
+          </div>
+          <label class="check"><input type="checkbox" id="l-barge" /> <span>Interrompi Ultron parlandogli sopra (consigliato solo con le cuffie)</span></label>
+          <div class="mic-test">
+            <button type="button" class="btn btn-ghost btn-small" id="l-test">🎙 PROVA MICROFONO</button>
+            <span class="mic-meter"><i id="l-meter"></i></span>
+          </div>
+          <p class="field-hint" id="l-test-out">Premi PROVA MICROFONO e di' una frase: ti mostro cosa ho capito.</p>
         </section>
 
         <!-- OPERATORE -->
@@ -288,6 +350,7 @@
   <script src="core.js"></script>
   <script src="dsp.js"></script>
   <script src="voice.js"></script>
+  <script src="listen.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,12 +1,13 @@
 'use strict';
 
 const path = require('node:path');
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, session } = require('electron');
 const settings = require('./settings');
 const { UltronAgent } = require('./agent');
 const tools = require('./tools');
 const voice = require('./voice');
 const piper = require('./piper-setup');
+const stt = require('./stt');
 
 let mainWindow = null;
 const agent = new UltronAgent({ settings, tools });
@@ -74,13 +75,13 @@ ipcMain.handle('dialog:open-file', async (_e, { title, filters } = {}) => {
 ipcMain.handle('modules:list', () => tools.listModules());
 
 // ---- Agente ---------------------------------------------------------------
-ipcMain.handle('agent:send', async (_e, text) => {
+ipcMain.handle('agent:send', async (_e, text, opts) => {
   return agent.send(String(text ?? ''), {
     onStatus: (status) => send('agent:status', status),
     onText: (delta) => send('agent:text', delta),
     onTool: (event) => send('agent:tool', event),
     onUsage: (usage) => send('agent:usage', usage),
-  });
+  }, { voice: Boolean(opts?.voice) });
 });
 ipcMain.handle('agent:stop', () => { voice.stopAll(); return agent.stop(); });
 ipcMain.handle('agent:reset', () => agent.reset());
@@ -97,6 +98,10 @@ ipcMain.handle('voice:synthesize', async (_e, { text, opts }) => {
 });
 ipcMain.handle('voice:list', () => voice.listVoices());
 ipcMain.handle('voice:stop', () => voice.stopAll());
+ipcMain.handle('listen:transcribe', async (_e, wav) => {
+  if (!(wav instanceof Uint8Array) || wav.byteLength < 1000) return { ok: false, error: 'Audio non valido' };
+  return stt.transcribe(wav, settings.getListen());
+});
 ipcMain.handle('piper:status', () => piper.status());
 ipcMain.handle('piper:install', async () => {
   const res = await piper.install((p) => send('piper:progress', p));
@@ -108,6 +113,12 @@ ipcMain.handle('piper:install', async () => {
 
 // ---- Ciclo di vita --------------------------------------------------------
 app.whenReady().then(() => {
+  // il microfono è concesso solo alla pagina dell'app, per la modalità conversazione
+  const isOwnPage = (wc) => Boolean(mainWindow) && wc === mainWindow.webContents && wc.getURL().startsWith('file://');
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
+    callback(permission === 'media' && isOwnPage(wc));
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === 'media' && Boolean(wc) && isOwnPage(wc));
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
