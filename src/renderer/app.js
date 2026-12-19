@@ -41,6 +41,17 @@
   let micTest = false; // prova microfono nelle impostazioni
   const usage = { in: 0, out: 0 };
   const sessionStart = Date.now();
+  // copia della chat per poterla ripristinare se l'app si chiude o va in crash
+  let transcriptLog = [];
+
+  function logEntry(entry) {
+    transcriptLog.push(entry);
+    if (transcriptLog.length > 200) transcriptLog.shift();
+  }
+
+  function persistSession() {
+    api.session.save(transcriptLog).catch(() => {});
+  }
 
   // ------------------------------------------------------------ utilità UI
   const pad = (n) => String(n).padStart(2, '0');
@@ -89,16 +100,32 @@
     msg.seg.className = 'msg-seg';
     msg.segText = '';
     msg.body.append(msg.seg);
+    msg.part = { type: 'text', text: '' };
+    msg.parts.push(msg.part);
+  }
+
+  function addToolChip(msg, name, id, done = null) {
+    const chip = document.createElement('div');
+    chip.className = `tool-chip${done === null ? ' running' : ''}`;
+    if (id) chip.dataset.id = id;
+    chip.textContent = done === null ? `MODULO ▸ ${name}` : `MODULO ▸ ${name} — ${done ? 'COMPLETATO' : 'ERRORE'}`;
+    renderSegment(msg); // chiude il testo scritto finora
+    msg.body.append(chip);
+    msg.hasContent = true;
+    const part = { type: 'tool', name, ok: done };
+    msg.parts.push(part);
+    newSegment(msg); // il testo successivo va dopo il chip
+    return part;
   }
 
   function renderSegment(msg) {
     msg.seg.innerHTML = md.render(msg.segText);
   }
 
-  function addMessage(role, text, { streaming = false, voice = false } = {}) {
+  function addMessage(role, text, { streaming = false, voice = false, restoring = false, extraClass = '' } = {}) {
     clearEmptyHint();
     const node = document.createElement('div');
-    node.className = `msg ${role}${streaming ? ' streaming' : ''}${voice ? ' voice' : ''}`;
+    node.className = `msg ${role}${streaming ? ' streaming' : ''}${voice ? ' voice' : ''}${extraClass ? ` ${extraClass}` : ''}`;
     const head = document.createElement('div');
     head.className = 'msg-head';
     head.textContent = {
@@ -111,12 +138,13 @@
     body.className = 'msg-body';
     node.append(head, body);
     el.transcript.append(node);
-    const msg = { node, body, seg: null, segText: '', hasContent: false };
+    const msg = { node, body, seg: null, segText: '', hasContent: false, parts: [], part: null };
     if (role === 'ultron') {
       newSegment(msg);
-      if (text) { msg.segText = text; renderSegment(msg); }
+      if (text) { msg.segText = text; msg.part.text = text; renderSegment(msg); }
     } else {
       body.textContent = text;
+      if (!restoring) logEntry({ role, text, voice });
     }
     scrollToEnd();
     return msg;
@@ -189,6 +217,42 @@
     updateTelemetry();
   }
 
+  // ------------------------------------------------------------ memoria
+  let memTimer = null;
+  function refreshMemoryStats() {
+    clearTimeout(memTimer);
+    memTimer = setTimeout(async () => {
+      const st = await api.memory.stats().catch(() => null);
+      const dd = $('t-memory');
+      if (!st || !st.available) { dd.textContent = 'NON DISPONIBILE'; dd.className = 'warn'; dd.title = st?.error || ''; return; }
+      dd.textContent = `${fmt(st.count)} RICORDI`;
+      dd.className = '';
+      dd.title = `Fatti: ${st.byKind.semantic} · Episodi: ${st.byKind.episodic} · Procedure: ${st.byKind.procedural} · Fissi: ${st.pinned}`;
+      if (!modal.hidden && !$('m-stats').closest('[hidden]')) paintMemoryStats(st);
+    }, 150);
+  }
+  api.memory.onChanged(() => refreshMemoryStats());
+  api.memory.onSleep((ev) => {
+    if (ev.phase === 'start') { log('Sonno: consolidamento dei ricordi in corso', 'hl'); return; }
+    if (!ev.ok) { log(`Consolidamento non riuscito: ${ev.error}`, 'warn'); return; }
+    log(`Sonno completato: ${ev.lessons.length} nuove conoscenze, ${ev.merged} doppioni uniti, ${ev.forgotten} ricordi sbiaditi dimenticati`, 'hl');
+    if (!modal.hidden) loadMemoryPanel();
+  });
+
+  /** Ridisegna la chat di una sessione ripristinata. */
+  function renderEntry(e) {
+    if (e.role !== 'ultron') { addMessage(e.role, e.text, { voice: e.voice, restoring: true }); return; }
+    const msg = addMessage('ultron', '', { restoring: true });
+    for (const part of e.parts || []) {
+      if (part.type === 'tool') { addToolChip(msg, part.name, null, part.ok !== false); continue; }
+      if (msg.segText) newSegment(msg);
+      msg.segText = part.text;
+      msg.part.text = part.text;
+      renderSegment(msg);
+      msg.hasContent = true;
+    }
+  }
+
   // ------------------------------------------------------------ moduli
   async function loadModules() {
     const modules = await api.modules.list();
@@ -248,6 +312,7 @@
       $('t-latency').textContent = `${Math.round(firstTokenAt - sentAt)} ms`;
     }
     current.segText += delta;
+    current.part.text = current.segText;
     current.hasContent = true;
     Voice.feed(delta);
     if (!Voice.enabled) window.UltronCore.pulse(Math.min(1.5, delta.length / 8));
@@ -257,14 +322,9 @@
   api.agent.onTool((ev) => {
     if (!current) return;
     if (ev.phase === 'start') {
-      const chip = document.createElement('div');
-      chip.className = 'tool-chip running';
-      chip.dataset.id = ev.id;
-      chip.textContent = `MODULO ▸ ${ev.name}`;
-      renderSegment(current); // chiude il testo scritto finora
-      current.body.append(chip);
-      current.hasContent = true;
-      newSegment(current); // il testo successivo va dopo il chip
+      const part = addToolChip(current, ev.name, ev.id);
+      current.toolParts = current.toolParts || {};
+      current.toolParts[ev.id] = part;
       log(`Invocazione modulo: ${ev.name}`, 'hl');
       scrollToEnd();
     } else {
@@ -273,6 +333,8 @@
         chip.classList.remove('running');
         chip.textContent = `MODULO ▸ ${ev.name} — ${ev.ok ? 'COMPLETATO' : 'ERRORE'}`;
       }
+      if (current.toolParts?.[ev.id]) current.toolParts[ev.id].ok = ev.ok;
+      if (ev.name.startsWith('memory_')) refreshMemoryStats();
       log(`Modulo ${ev.name}: ${ev.ok ? 'completato' : 'errore'}`, ev.ok ? '' : 'warn');
     }
   });
@@ -308,6 +370,9 @@
     current = null;
     finished.node.classList.remove('streaming');
     renderSegment(finished);
+    if (finished.hasContent) {
+      logEntry({ role: 'ultron', parts: finished.parts.filter((pt) => pt.type === 'tool' || pt.text.trim()) });
+    }
 
     if (!res.ok) {
       Voice.stop();
@@ -329,6 +394,7 @@
         addMessage('system', 'Risposta troncata: limite di token raggiunto. Puoi aumentarlo in Impostazioni → Profilo modello.');
       }
     }
+    persistSession();
     setBusy(false);
     setState('idle');
     if (conv) resumeWhenQuiet();
@@ -477,6 +543,7 @@
   $('btn-reset').addEventListener('click', async () => {
     Voice.stop();
     await api.agent.reset();
+    transcriptLog = [];
     el.transcript.innerHTML = '';
     usage.in = 0;
     usage.out = 0;
@@ -505,6 +572,7 @@
     if (name === 'profile') loadProfile();
     if (name === 'voice') { loadVoices(); refreshPiperBox(); }
     if (name === 'listen') { renderListen(); loadDevices(); }
+    if (name === 'memory') loadMemoryPanel();
     if (name !== 'listen') stopMicTest();
   }
   document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
@@ -762,6 +830,7 @@
     for (const id of FX) $(id).value = fx[FX_KEY[id]];
     $('v-piper-path').value = v.piperPath || '';
     $('v-piper-model').value = v.piperModel || '';
+    $('v-lexicon').value = v.lexicon || '';
     if (systemVoices) $('v-voice').value = v.systemVoice || '';
     $('f-piper').hidden = v.engine !== 'piper';
     $('f-sysvoice').hidden = v.engine !== 'system';
@@ -781,6 +850,7 @@
     for (const id of FX) v[FX_KEY[id]] = Number($(id).value);
     v.piperPath = $('v-piper-path').value.trim();
     v.piperModel = $('v-piper-model').value.trim();
+    v.lexicon = $('v-lexicon').value;
     $('f-piper').hidden = v.engine !== 'piper';
     $('f-sysvoice').hidden = v.engine !== 'system';
     $('v-preset-del').disabled = !userPreset(v.preset);
@@ -836,7 +906,7 @@
   ['v-engine', 'v-voice', 'v-rate', 'v-piper-path', 'v-piper-model'].forEach((id) => {
     $(id).addEventListener(id.startsWith('v-piper') ? 'change' : 'input', () => markCustom());
   });
-  ['v-enabled', 'v-volume'].forEach((id) => $(id).addEventListener('input', readVoice));
+  ['v-enabled', 'v-volume', 'v-lexicon'].forEach((id) => $(id).addEventListener('input', readVoice));
 
   // salvataggio / eliminazione dei preset (vengono salvati subito)
   $('v-preset-save').addEventListener('click', () => {
@@ -972,7 +1042,9 @@
     Voice.stop();
     Voice.configure({ ...draft.voice, enabled: true });
     // la configurazione di prova resta attiva finché il pannello è aperto
-    Voice.say('Sistemi vocali online. Sono Ultron, e sono qui per assisterti.');
+    const sample = $('v-test-text').value.trim() || 'Sistemi vocali online. Sono Ultron, e sono qui per assisterti.';
+    Voice.say(sample);
+    $('v-test-spoken').textContent = `Pronuncia: «${window.UltronSpeechText.normalize(Voice._cleanForSpeech(sample), draft.voice.lexicon)}»`;
     setModalMsg('Prova voce in corso…');
   });
 
@@ -1078,6 +1150,150 @@
     }
   });
 
+  // ---------------- MEMORIA
+  const KIND_LABEL = { semantic: 'FATTO', episodic: 'EPISODIO', procedural: 'PROCEDURA', reflection: 'RIFLESSIONE' };
+  let memSearchTimer = null;
+  let profileLines = null; // profilo operatore come caricato dalla memoria
+
+  function paintMemoryStats(st) {
+    const box = $('m-stats');
+    if (!st.available) {
+      box.innerHTML = '';
+      box.textContent = `Memoria non disponibile: ${st.error || 'errore sconosciuto'}`;
+      return;
+    }
+    const last = st.lastSleep ? new Date(st.lastSleep * 1000).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : 'mai';
+    const parts = [
+      ['RICORDI', st.count], ['FATTI', st.byKind.semantic], ['EPISODI', st.byKind.episodic],
+      ['PROCEDURE', st.byKind.procedural], ['FISSI', st.pinned], ['FORZA MEDIA', `${Math.round(st.avgRetention * 100)}%`], ['ULTIMO SONNO', last],
+    ];
+    box.innerHTML = '';
+    for (const [k, v] of parts) {
+      const span = document.createElement('span');
+      span.textContent = `${k} `;
+      const b = document.createElement('b');
+      b.textContent = String(v);
+      span.append(b);
+      box.append(span);
+    }
+  }
+
+  function memRow(m) {
+    const li = document.createElement('li');
+    li.className = 'mem-item';
+    const kind = document.createElement('span');
+    kind.className = `mem-kind ${m.kind}${m.pinned ? ' pinned' : ''}`;
+    kind.textContent = m.origin === 'identity' ? 'IDENTITÀ' : m.pinned ? 'FISSO' : KIND_LABEL[m.kind] || m.kind;
+    const content = document.createElement('span');
+    content.className = 'mem-content';
+    content.textContent = m.content;
+    const meta = document.createElement('span');
+    meta.className = 'mem-meta';
+    const date = new Date(m.createdAt * 1000).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+    const imp = document.createElement('span');
+    imp.innerHTML = 'importanza <span class="mem-bar"><i></i></span>';
+    imp.querySelector('i').style.width = `${Math.round(m.importance * 100)}%`;
+    const strength = document.createElement('span');
+    strength.textContent = m.pinned ? 'permanente' : `forza ${Math.round((m.retention ?? 1) * 100)}%`;
+    const d = document.createElement('span');
+    d.textContent = date;
+    meta.append(d, imp, strength);
+    li.append(kind, content);
+    if (m.origin !== 'identity' && m.origin !== 'operator') {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'mem-del';
+      del.title = 'Dimentica questo ricordo';
+      del.textContent = '✕';
+      del.addEventListener('click', async () => {
+        if (!del.classList.contains('confirm')) {
+          del.classList.add('confirm');
+          del.textContent = 'SICURO?';
+          setTimeout(() => { del.classList.remove('confirm'); del.textContent = '✕'; }, 3000);
+          return;
+        }
+        const res = await api.memory.forget(m.id);
+        if (res.ok) { li.remove(); refreshMemoryStats(); log('Ricordo dimenticato su richiesta', 'warn'); }
+        else setModalMsg(res.error, 'err');
+      });
+      li.append(del);
+    } else {
+      li.append(document.createElement('span'));
+    }
+    li.append(meta);
+    return li;
+  }
+
+  async function loadMemoryPanel() {
+    const m = draft.memory;
+    $('m-enabled').checked = m.enabled;
+    $('m-autolog').checked = m.autoLog;
+    $('m-autosleep').checked = m.autoSleep;
+    $('m-restore').checked = m.restoreSession;
+    const [st, list] = await Promise.all([
+      api.memory.stats(),
+      api.memory.list({ query: $('m-query').value, kind: $('m-kind').value, limit: 80 }),
+    ]);
+    paintMemoryStats(st);
+    const ul = $('m-list');
+    ul.innerHTML = '';
+    if (!list.length) {
+      const li = document.createElement('li');
+      li.className = 'mem-empty';
+      li.textContent = $('m-query').value ? 'Nessun ricordo pertinente.' : 'Ancora nessun ricordo.';
+      ul.append(li);
+    }
+    for (const item of list) ul.append(memRow(item));
+  }
+
+  function readMemory() {
+    Object.assign(draft.memory, {
+      enabled: $('m-enabled').checked,
+      autoLog: $('m-autolog').checked,
+      autoSleep: $('m-autosleep').checked,
+      restoreSession: $('m-restore').checked,
+    });
+  }
+  ['m-enabled', 'm-autolog', 'm-autosleep', 'm-restore'].forEach((id) => $(id).addEventListener('change', readMemory));
+  $('m-query').addEventListener('input', () => { clearTimeout(memSearchTimer); memSearchTimer = setTimeout(loadMemoryPanel, 250); });
+  $('m-kind').addEventListener('change', loadMemoryPanel);
+  $('m-sleep').addEventListener('click', async () => {
+    $('m-sleep').disabled = true;
+    setModalMsg('Consolidamento in corso: Ultron rilegge i suoi episodi e ne ricava conoscenza…');
+    const res = await api.memory.sleep();
+    $('m-sleep').disabled = false;
+    if (res.ok) {
+      setModalMsg(`Fatto: ${res.lessons.length} nuove conoscenze, ${res.merged} doppioni uniti, ${res.forgotten} ricordi sbiaditi dimenticati.`, 'ok');
+      loadMemoryPanel();
+    } else setModalMsg(`Consolidamento non riuscito: ${res.error}`, 'err');
+  });
+  $('m-export').addEventListener('click', async () => {
+    const res = await api.memory.exportBackup();
+    if (res.ok) setModalMsg(`Backup salvato: ${res.n} ricordi in ${res.file}`, 'ok');
+    else if (!res.canceled) setModalMsg(`Backup non riuscito: ${res.error}`, 'err');
+  });
+  $('m-clear').addEventListener('click', async () => {
+    const btn = $('m-clear');
+    if (!btn.classList.contains('confirm')) {
+      btn.classList.add('confirm');
+      btn.textContent = 'CONFERMI? CANCELLA TUTTO';
+      setTimeout(() => { btn.classList.remove('confirm'); btn.textContent = 'SVUOTA MEMORIA'; }, 4000);
+      return;
+    }
+    btn.classList.remove('confirm');
+    btn.textContent = 'SVUOTA MEMORIA';
+    const res = await api.memory.clear();
+    setModalMsg(`Memoria svuotata: ${res.n} ricordi cancellati. Identità e profilo dell'operatore restano.`, 'ok');
+    log('Memoria svuotata dall\'operatore', 'warn');
+    loadMemoryPanel();
+    refreshMemoryStats();
+  });
+
+  async function loadOperatorProfile() {
+    profileLines = await api.memory.profile().catch(() => []);
+    $('s-profile').value = profileLines.join('\n');
+  }
+
   // ---------------- apertura / salvataggio
   function openSettings(tab = 'brain') {
     draft = JSON.parse(JSON.stringify(settings));
@@ -1095,6 +1311,7 @@
     renderListen();
     $('l-test-out').textContent = 'Premi PROVA MICROFONO e di\' una frase: ti mostro cosa ho capito.';
     $('s-name').value = draft.userName || '';
+    loadOperatorProfile();
     setModalMsg('');
     modal.hidden = false;
     showTab(tab);
@@ -1116,6 +1333,8 @@
     patch.voice = draft.voice;
     readListen();
     patch.listen = draft.listen;
+    readMemory();
+    patch.memory = draft.memory;
     if (draft.providers.groq.newKey) {
       patch.providerConfig.groq = { ...(patch.providerConfig.groq || {}), apiKey: draft.providers.groq.newKey };
     }
@@ -1124,6 +1343,13 @@
     }
     const fresh = await api.settings.save(patch);
     applySettings(fresh);
+    // profilo operatore: solo se è cambiato
+    const lines = $('s-profile').value.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (profileLines && lines.join('\n') !== profileLines.join('\n')) {
+      profileLines = await api.memory.setProfile(lines);
+      refreshMemoryStats();
+      log('Profilo dell\'operatore aggiornato nella memoria', 'hl');
+    }
     return fresh;
   }
 
@@ -1206,9 +1432,19 @@
     const boot = bootSequence();
     applySettings(await api.settings.get());
     const modules = await loadModules();
-    showEmptyHint();
+    const restored = await api.session.load().catch(() => null);
+    if (restored && restored.transcript?.length) {
+      transcriptLog = restored.transcript;
+      for (const e of transcriptLog) renderEntry(e);
+      const when = new Date(restored.savedAt).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' });
+      addMessage('system', `Sessione ripristinata (${restored.turns} scambi, ultima attività: ${when}). Premi NUOVA SESSIONE per ricominciare da capo: i ricordi a lungo termine restano.`, { restoring: true, extraClass: 'restored' });
+    } else {
+      showEmptyHint();
+    }
+    refreshMemoryStats();
     log('Nucleo avviato', 'hl');
     log(`Moduli caricati: ${modules.map((m) => m.name).join(', ')}`);
+    if (restored) log(`Sessione precedente ripristinata (${restored.turns} scambi)`, 'hl');
     await boot;
     if (!settings.ready) {
       log('Nessuna chiave API: collegamento al cervello mancante', 'warn');

@@ -536,3 +536,58 @@ body[data-conv='listening'] #status-text, body[data-conv='hearing'] #status-text
 #l-test.active { color: var(--red); border-color: var(--red); }
 #l-test-out { margin-top: 10px; }
 .field-hint a { color: var(--red-hot); }
+
+/* ---------------------------------------------------------------- colonna sinistra compatta */
+.panel-left { overflow-y: auto; }
+.module.planned { padding-top: 6px; padding-bottom: 6px; }
+.module.planned .module-desc { display: none; }
+
+/* ---------------------------------------------------------------- memoria */
+.field textarea {
+  background: rgba(0, 0, 0, 0.5); border: 1px solid var(--panel-edge); outline: 0;
+  padding: 10px 12px; font-size: 14px; line-height: 1.5; resize: vertical; user-select: text;
+}
+.field textarea:focus { border-color: var(--red); }
+.mem-stats {
+  display: flex; flex-wrap: wrap; gap: 8px 18px;
+  padding: 10px 12px; margin-bottom: 14px;
+  border: 1px solid var(--panel-edge); background: rgba(255, 35, 55, 0.04);
+  font-size: 12.5px; color: var(--text-dim);
+}
+.mem-stats b { color: var(--text); font-weight: 400; font-family: var(--font-display); letter-spacing: 0.08em; }
+.mem-checks { margin-bottom: 4px; }
+.mem-checks .check { margin: 0 0 10px; font-size: 13px; }
+.mem-search { margin-bottom: 10px; }
+.mem-list {
+  list-style: none; margin: 0 0 12px; padding: 0;
+  max-height: 290px; overflow-y: auto;
+  border-top: 1px solid rgba(255, 35, 55, 0.12);
+}
+.mem-item {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: start;
+  padding: 9px 4px; border-bottom: 1px dashed rgba(255, 40, 55, 0.13);
+}
+.mem-item:hover { background: rgba(255, 35, 55, 0.05); }
+.mem-kind {
+  font-family: var(--font-display); font-size: 9px; letter-spacing: 0.16em;
+  padding: 3px 6px; border: 1px solid var(--panel-edge); color: var(--metal); white-space: nowrap; margin-top: 2px;
+}
+.mem-kind.semantic { color: var(--red); border-color: var(--red-dim); }
+.mem-kind.procedural { color: var(--warn); border-color: rgba(255, 176, 46, 0.4); }
+.mem-kind.reflection { color: #d4d8e0; border-color: rgba(210, 215, 225, 0.35); }
+.mem-kind.pinned { background: var(--red-dim); color: #120204; border-color: var(--red-dim); }
+.mem-content { font-size: 13px; line-height: 1.45; color: var(--text); user-select: text; }
+.mem-meta { grid-column: 2 / 3; display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--text-dim); }
+.mem-bar { display: inline-block; width: 46px; height: 3px; background: rgba(255, 35, 55, 0.15); vertical-align: middle; }
+.mem-bar i { display: block; height: 100%; background: var(--red); }
+.mem-del {
+  grid-row: 1 / 3; grid-column: 3; background: transparent; border: 1px solid transparent; color: var(--text-dim);
+  cursor: pointer; font-size: 12px; padding: 4px 8px;
+}
+.mem-del:hover { color: var(--red); border-color: var(--red-dim); }
+.mem-del.confirm { color: #120204; background: var(--red); border-color: var(--red); font-family: var(--font-display); font-size: 9px; letter-spacing: 0.1em; }
+.mem-empty { padding: 16px 4px; color: var(--text-dim); font-size: 13px; }
+.mem-actions { display: flex; gap: 8px; align-items: center; }
+.mem-actions .spacer { flex: 1; }
+#m-clear.confirm { color: #120204; background: var(--red); border-color: var(--red); }
+.msg.system.restored .msg-body { color: var(--text-dim); }

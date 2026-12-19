@@ -12,6 +12,10 @@
 (function () {
   const api = window.ultron;
   const DSP = window.UltronDSP;
+  const SpeechText = window.UltronSpeechText;
+
+  const MAX_PARALLEL = 2; // frasi sintetizzate in anticipo: su PC lenti di più le farebbe saltare
+  const MAX_TTS_BOOST = 1.12; // quanto si può accelerare la voce di base senza "mangiare" le parole
 
   const PRESETS = {
     ultron: { pitch: 0.8, sub: 0.45, robot: 0.35, reverb: 0.3 },
@@ -196,11 +200,14 @@
   async function render(text, c = null) {
     const p = params();
     const engine = cfg.engine;
-    // la voce viene chiesta più veloce perché l'abbassamento di tono la rallenta
+    // Abbassare il tono rallenta la voce. Una parte si recupera chiedendo al TTS di
+    // parlare un po' più veloce (poco: oltre, il TTS si "mangia" le sillabe),
+    // il resto si recupera dopo, con un time-stretch che non cambia il tono.
+    const boost = p.pitch < 0.999 ? Math.min(1 / p.pitch, MAX_TTS_BOOST) : 1;
     const res = await api.voice.synthesize(text, {
       engine,
       voice: cfg.systemVoice,
-      speed: cfg.rate / p.pitch,
+      speed: cfg.rate * boost,
       piperPath: cfg.piperPath,
       piperModel: cfg.piperModel,
     });
@@ -212,26 +219,54 @@
     const sr = decoded.sampleRate;
     const x = decoded.getChannelData(0);
 
-    const main = p.pitch < 0.999 ? DSP.resample(x, p.pitch) : Float32Array.from(x);
+    let main = p.pitch < 0.999 ? DSP.resample(x, p.pitch) : Float32Array.from(x);
+    const alpha = boost * p.pitch; // durata finale / durata dopo il cambio di tono
+    if (alpha < 0.985) main = DSP.stretch(main, alpha, sr);
     if (p.sub > 0.01) {
       const sub = DSP.pitchShift(main, 0.5, sr);
       const g = p.sub * 0.85;
       for (let i = 0; i < main.length && i < sub.length; i += 1) main[i] += sub[i] * g;
     }
     DSP.normalize(main, 0.85);
-    const tail = Math.floor(sr * 0.08);
+    const tail = Math.floor(sr * 0.14); // piccola pausa naturale tra una frase e l'altra
     const out = c.createBuffer(1, main.length + tail, sr);
     out.copyToChannel(main, 0);
     return out;
   }
 
+  /** Sintetizza con un nuovo tentativo: un errore occasionale non deve far saltare una frase. */
+  async function renderWithRetry(text) {
+    try {
+      return await render(text);
+    } catch (first) {
+      await new Promise((r) => setTimeout(r, 300));
+      try { return await render(text); } catch { throw first; }
+    }
+  }
+
+  /** Avvia la sintesi delle prossime frasi, al massimo MAX_PARALLEL alla volta. */
+  function pump() {
+    let running = queue.filter((it) => it.state === 'rendering').length;
+    for (const item of queue) {
+      if (running >= MAX_PARALLEL) break;
+      if (item.state !== 'pending') continue;
+      item.state = 'rendering';
+      running += 1;
+      renderWithRetry(item.text)
+        .then((b) => { item.buffer = b; })
+        .catch((err) => { item.error = err; })
+        .finally(() => { item.state = 'done'; item.resolve(); pump(); });
+    }
+  }
+
   function enqueue(text) {
-    const myGen = gen;
-    const item = { text, gen: myGen, buffer: null };
-    item.ready = (cfg.engine === 'browser' ? Promise.resolve(null) : render(text))
-      .then((b) => { item.buffer = b; })
-      .catch((err) => { item.error = err; });
+    const spoken = SpeechText ? SpeechText.normalize(text, cfg.lexicon || '') : text;
+    if (!spoken) return;
+    const item = { text: spoken, gen, buffer: null, state: 'pending' };
+    item.done = new Promise((r) => { item.resolve = r; });
+    if (cfg.engine === 'browser') { item.state = 'done'; item.resolve(); }
     queue.push(item);
+    pump();
     if (!playing) playLoop();
   }
 
@@ -239,11 +274,14 @@
     playing = true;
     while (queue.length) {
       const item = queue[0];
-      await item.ready;
+      await item.done;
       queue.shift();
+      pump();
       if (item.gen !== gen) continue;
       if (item.error) {
+        // meglio una frase senza effetti che una frase saltata
         if (!errorShown) { errorShown = true; onError(item.error.message); }
+        await playBrowser(item.text, item.gen);
         continue;
       }
       if (cfg.engine === 'browser') await playBrowser(item.text, item.gen);
@@ -316,7 +354,8 @@
   /** Genera la frase con tutti gli effetti senza riprodurla (WAV). Utile per test e per salvare campioni. */
   async function renderOffline(text) {
     const probe = new OfflineAudioContext(1, 1, 44100);
-    const voiced = await render(cleanForSpeech(text), probe);
+    const clean = cleanForSpeech(text);
+    const voiced = await render(SpeechText ? SpeechText.normalize(clean, cfg.lexicon || '') : clean, probe);
     const sr = voiced.sampleRate;
     const off = new OfflineAudioContext(1, voiced.length + Math.floor(sr * 1.7), sr);
     const g = buildGraph(off);

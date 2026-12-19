@@ -25,6 +25,7 @@ const VOICE_DEFAULTS = {
   robot: 0.35, // modulazione metallica
   reverb: 0.3,
   volume: 0.9,
+  lexicon: '', // dizionario di pronuncia: righe "scritto = pronuncia"
 };
 
 const LISTEN_DEFAULTS = {
@@ -39,6 +40,13 @@ const LISTEN_DEFAULTS = {
   sensitivity: 0.5, // 0 = serve parlare forte, 1 = capta anche i sussurri
   silenceMs: 1100, // pausa che chiude la frase
   bargeIn: false, // parlare sopra Ultron per interromperlo
+};
+
+const MEMORY_DEFAULTS = {
+  enabled: true, // ricordi nel prompt e modulo Memoria
+  autoLog: true, // diario delle conversazioni
+  autoSleep: true, // consolidamento automatico (al massimo una volta al giorno)
+  restoreSession: true, // riprende la sessione interrotta al riavvio
 };
 
 const PRESET_FIELDS = ['engine', 'systemVoice', 'piperPath', 'piperModel', 'rate', 'pitch', 'sub', 'robot', 'reverb'];
@@ -58,6 +66,7 @@ function defaults() {
     voice: { ...VOICE_DEFAULTS },
     voicePresets: [], // preset salvati dall'operatore
     listen: { ...LISTEN_DEFAULTS },
+    memory: { ...MEMORY_DEFAULTS },
   };
 }
 
@@ -77,6 +86,7 @@ function migrate(raw) {
       ...raw,
       voice: { ...VOICE_DEFAULTS, ...(raw.voice || {}) },
       listen: { ...LISTEN_DEFAULTS, ...(raw.listen || {}) },
+      memory: { ...MEMORY_DEFAULTS, ...(raw.memory || {}) },
       voicePresets: Array.isArray(raw.voicePresets) ? raw.voicePresets : [],
     };
     merged.providers = { ...s.providers };
@@ -215,6 +225,7 @@ function getPublic() {
         ready: l.engine === 'groq' ? Boolean(l.apiKey) : Boolean(l.baseUrl),
       };
     })(),
+    memory: { ...s.memory },
     encryptionAvailable: safeStorage.isEncryptionAvailable(),
   };
 }
@@ -239,6 +250,7 @@ function cleanVoice(cur, v = {}) {
   if (v.robot != null) out.robot = clamp(v.robot, 0, 1, cur.robot);
   if (v.reverb != null) out.reverb = clamp(v.reverb, 0, 1, cur.reverb);
   if (v.volume != null) out.volume = clamp(v.volume, 0, 1, cur.volume);
+  if (typeof v.lexicon === 'string') out.lexicon = v.lexicon.slice(0, 8000);
   return out;
 }
 
@@ -336,6 +348,9 @@ function save(patch = {}) {
     if (list) s.voicePresets = list;
   }
   if (patch.listen) saveListen(patch.listen);
+  if (patch.memory) {
+    for (const k of Object.keys(MEMORY_DEFAULTS)) if (typeof patch.memory[k] === 'boolean') s.memory[k] = patch.memory[k];
+  }
   persist();
   return getPublic();
 }

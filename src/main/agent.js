@@ -54,10 +54,18 @@ function trimHistory(history, limit) {
   return history.slice(start);
 }
 
+/** Quanta memoria mettere nel prompt, in base alla taglia del modello. */
+function memoryBudget(tier) {
+  if (tier === 'tiny' || tier === 'small') return { k: 3, maxChars: 800 };
+  if (tier === 'medium') return { k: 4, maxChars: 1200 };
+  return { k: 6, maxChars: 2000 };
+}
+
 class UltronAgent {
-  constructor({ settings, tools }) {
+  constructor({ settings, tools, memory = null }) {
     this.settings = settings;
     this.tools = tools;
+    this.memory = memory;
     this.history = []; // formato neutro: {role:'user',text} | {role:'assistant',text,toolCalls} | {role:'tool',results}
     this.controller = null;
     this.busy = false;
@@ -141,6 +149,32 @@ class UltronAgent {
     }
   }
 
+  /** Usato dal consolidamento della memoria: l'LLM attivo ricava la lezione generale dagli episodi. */
+  async summarize(memories) {
+    const cfg = this.settings.getActive();
+    if (this.checkReady(cfg)) throw new Error('Cervello non configurato');
+    const adapter = adapterFor(cfg.kind);
+    const list = memories.map((m) => `- ${m.content}`).join('\n');
+    const res = await adapter.turn({
+      cfg: { ...cfg, profile: { ...cfg.profile, maxTokens: 200, temperature: cfg.profile.temperature == null ? null : 0.3 } },
+      system: 'Sei il sistema di consolidamento della memoria di Ultron. Dagli episodi elencati ricava la conoscenza '
+        + 'generale e duratura (fatti sull\'operatore, preferenze, abitudini, decisioni). Scrivi una o due frasi in '
+        + 'italiano, in prima persona dal punto di vista di Ultron, senza preamboli.',
+      history: [{ role: 'user', text: `Episodi:\n${list}` }],
+      tools: [],
+      signal: AbortSignal.timeout(60_000),
+      onText: () => {},
+    });
+    const out = res.text.trim();
+    if (!out) throw new Error('Riassunto vuoto');
+    return out;
+  }
+
+  /** Ripristina la cronologia di una sessione interrotta. */
+  restore(history) {
+    if (Array.isArray(history)) this.history = history.filter((m) => m && ['user', 'assistant', 'tool'].includes(m.role));
+  }
+
   /**
    * Invia un messaggio e gestisce il ciclo agente:
    * risposta in streaming → eventuali chiamate ai tool → nuova risposta, fino alla fine.
@@ -172,6 +206,20 @@ class UltronAgent {
           + 'senza tabelle, elenchi o markdown, a meno che non te lo chieda esplicitamente.';
       }
 
+      // memoria a lungo termine: i ricordi pertinenti entrano nel prompt
+      const memCfg = this.settings.load().memory || {};
+      const useMemory = this.memory?.available && memCfg.enabled !== false;
+      if (useMemory) {
+        try {
+          const block = await this.memory.promptBlock(text, {
+            ...memoryBudget(p.tier),
+            includeLastSession: this.history.length === 1,
+          });
+          if (block) system += `\n\n${block}`;
+        } catch { /* la memoria non deve mai bloccare una risposta */ }
+      }
+      const replyParts = [];
+
       for (let round = 0; round < p.toolRounds; round += 1) {
         cb.onStatus({ state: 'thinking' });
         let speaking = false;
@@ -189,9 +237,15 @@ class UltronAgent {
 
         this.history.push({ role: 'assistant', text: res.text, toolCalls: res.toolCalls });
         cb.onUsage(res.usage);
+        if (res.text) replyParts.push(res.text);
 
         if (res.stopReason !== 'tool_use') {
           cb.onStatus({ state: 'idle' });
+          if (useMemory && memCfg.autoLog !== false) {
+            this.memory.logExchange(text, replyParts.join('\n'), { operator: cfg.userName, voice })
+              .then(() => cb.onMemory?.())
+              .catch(() => {});
+          }
           return { ok: true, stopReason: res.stopReason };
         }
 

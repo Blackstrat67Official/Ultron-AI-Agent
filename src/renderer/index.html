@@ -20,7 +20,7 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
       <span class="brand-name">ULTRON</span>
-      <span class="brand-sub">// SISTEMA COGNITIVO v0.3</span>
+      <span class="brand-sub">// SISTEMA COGNITIVO v0.4</span>
     </div>
     <div class="titlebar-center" id="clock">--:--:--</div>
     <div class="window-controls">
@@ -46,6 +46,7 @@
           <div><dt>MODELLO</dt><dd id="t-model">—</dd></div>
           <div><dt>PROFILO</dt><dd id="t-profile">—</dd></div>
           <div><dt>VOCE</dt><dd id="t-voice">—</dd></div>
+          <div><dt>MEMORIA</dt><dd id="t-memory">—</dd></div>
           <div><dt>TOKEN IN</dt><dd id="t-in">0</dd></div>
           <div><dt>TOKEN OUT</dt><dd id="t-out">0</dd></div>
           <div><dt>LATENZA</dt><dd id="t-latency">—</dd></div>
@@ -110,6 +111,7 @@
         <button type="button" class="tab" data-tab="profile" role="tab">PROFILO MODELLO</button>
         <button type="button" class="tab" data-tab="voice" role="tab">VOCE</button>
         <button type="button" class="tab" data-tab="listen" role="tab">ASCOLTO</button>
+        <button type="button" class="tab" data-tab="memory" role="tab">MEMORIA</button>
         <button type="button" class="tab" data-tab="operator" role="tab">OPERATORE</button>
       </nav>
 
@@ -264,7 +266,16 @@
             <label class="field"><span class="field-label">RIVERBERO <output data-for="v-reverb"></output></span><input type="range" class="fx" id="v-reverb" min="0" max="1" step="0.05" /></label>
             <label class="field"><span class="field-label">VOLUME <output data-for="v-volume"></output></span><input type="range" id="v-volume" min="0" max="1" step="0.05" /></label>
           </div>
-          <button type="button" class="btn btn-ghost btn-small" id="v-test">▶ PROVA VOCE</button>
+          <label class="field">
+            <span class="field-label">DIZIONARIO DI PRONUNCIA (UNA REGOLA PER RIGA: SCRITTO = PRONUNCIA)</span>
+            <textarea id="v-lexicon" rows="4" spellcheck="false" placeholder="Jarvis = giàrvis&#10;VS Code = vi es còd&#10;Stark = stàrk"></textarea>
+            <span class="field-hint">Sigle, parole inglesi comuni, numeri e unità sono già gestiti in automatico. Qui correggi i casi che Ultron pronuncia male: le tue regole hanno la precedenza. Gli accenti (à è ì ò ù) indicano dove cade l'accento.</span>
+          </label>
+          <div class="preset-row field">
+            <input type="text" id="v-test-text" value="Sistemi vocali online. Sono Ultron: CPU al 34%, 7.8 GB di RAM, Wi-Fi attivo alle 20:15." spellcheck="false" />
+            <button type="button" class="btn btn-ghost btn-small" id="v-test">▶ PROVA VOCE</button>
+          </div>
+          <p class="field-hint" id="v-test-spoken"></p>
         </section>
 
         <!-- ASCOLTO (modalità conversazione) -->
@@ -320,11 +331,46 @@
           <p class="field-hint" id="l-test-out">Premi PROVA MICROFONO e di' una frase: ti mostro cosa ho capito.</p>
         </section>
 
+        <!-- MEMORIA -->
+        <section class="tab-panel" data-panel="memory" hidden>
+          <div class="mem-stats" id="m-stats">Lettura della memoria…</div>
+          <div class="grid2 mem-checks">
+            <label class="check"><input type="checkbox" id="m-enabled" /> <span>Memoria a lungo termine attiva</span></label>
+            <label class="check"><input type="checkbox" id="m-autolog" /> <span>Ricorda le conversazioni (diario)</span></label>
+            <label class="check"><input type="checkbox" id="m-autosleep" /> <span>Consolidamento automatico ("sonno")</span></label>
+            <label class="check"><input type="checkbox" id="m-restore" /> <span>Riprendi la sessione dopo un riavvio</span></label>
+          </div>
+          <div class="mem-search field">
+            <div class="preset-row">
+              <input type="text" id="m-query" placeholder="Cerca nei ricordi…" spellcheck="false" />
+              <select id="m-kind">
+                <option value="">Tutti i tipi</option>
+                <option value="semantic">Fatti e preferenze</option>
+                <option value="episodic">Episodi</option>
+                <option value="procedural">Procedure</option>
+                <option value="reflection">Riflessioni</option>
+              </select>
+            </div>
+          </div>
+          <ul class="mem-list" id="m-list"></ul>
+          <div class="mem-actions">
+            <button type="button" class="btn btn-ghost btn-small" id="m-sleep">☾ CONSOLIDA ORA</button>
+            <button type="button" class="btn btn-ghost btn-small" id="m-export">⬇ ESPORTA BACKUP</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-ghost btn-small" id="m-clear">SVUOTA MEMORIA</button>
+          </div>
+        </section>
+
         <!-- OPERATORE -->
         <section class="tab-panel" data-panel="operator" hidden>
           <label class="field">
             <span class="field-label">NOME OPERATORE</span>
             <input type="text" id="s-name" placeholder="Come devo chiamarti?" maxlength="60" />
+          </label>
+          <label class="field">
+            <span class="field-label">COSE CHE ULTRON DEVE SAPERE SEMPRE SU DI TE (UNA PER RIGA)</span>
+            <textarea id="s-profile" rows="8" spellcheck="false" placeholder="Es.&#10;Vivo a Roma.&#10;Preferisco risposte brevi.&#10;Lavoro come sviluppatore."></textarea>
+            <span class="field-hint">Diventano ricordi fissi: Ultron non li dimentica mai e li ha sempre presenti.</span>
           </label>
         </section>
       </div>
@@ -349,6 +395,7 @@
   <script src="markdown.js"></script>
   <script src="core.js"></script>
   <script src="dsp.js"></script>
+  <script src="speech-text.js"></script>
   <script src="voice.js"></script>
   <script src="listen.js"></script>
   <script src="app.js"></script>

@@ -24,6 +24,7 @@
 
 const MODULES = [
   require('./core'),
+  require('./memory'),
   require('./mail'),
   require('./calendar'),
   require('./files'),

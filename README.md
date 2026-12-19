@@ -82,6 +82,16 @@ Scheda **Voce** nelle impostazioni. Il pulsante **VOCE ON/OFF** accanto alla rig
 - **Piper** (consigliato per la qualità, gratis e locale): voce neurale molto più naturale.
 - **Browser**: ripiego senza effetti.
 
+**Pronuncia:** prima di parlare il testo viene preparato per una voce italiana:
+- sigle compitate con le lettere italiane (CPU → "ci pi u", PDF → "pi di effe"), mentre quelle che si leggono come parole restano tali (RAM, NASA, IBAN);
+- parole inglesi comuni e marchi riscritti come si pronunciano (Wi-Fi → "uài fai", software → "sòftuer", Google → "gùgol");
+- numeri, orari e unità in parole (7.8 GB → "7,8 gigabyte", 20:15 → "20 e 15", 34% → "34 per cento");
+- tabelle, codice ed emoji non vengono letti.
+
+Per i casi che sbaglia c'è il **dizionario di pronuncia** nella scheda Voce (una regola per riga, `scritto = pronuncia`): le tue regole hanno la precedenza. Il campo di prova mostra anche il testo esatto che verrà pronunciato.
+
+**Affidabilità:** le frasi vengono sintetizzate al massimo due alla volta (sui PC lenti troppe sintesi insieme ne facevano saltare alcune), con un nuovo tentativo in caso di errore; se una frase proprio non riesce, viene letta comunque con la voce del browser invece di saltarla.
+
 **Effetto Ultron:** il tono viene abbassato, si aggiunge uno strato un'ottava sotto e poi un timbro metallico (modulazione ad anello e risonanza), compressione e riverbero. Ci sono i preset *Ultron*, *Ultron intenso* e *Neutro*, oppure regoli tu tono, strato profondo, timbro metallico, riverbero, velocità e volume.
 
 Non è la voce dell'attore del film: è una voce sintetica con un effetto ispirato al personaggio.
@@ -100,6 +110,22 @@ I file finiscono nella cartella dati dell'app (su Windows `%APPDATA%\ultron-ai-a
 ### Preset vocali
 
 Nella scheda **Voce**, **＋ SALVA PRESET** salva la configurazione attuale (motore, voce di base, velocità ed effetti) con un nome a tua scelta. I tuoi preset compaiono nel menu sotto "I tuoi preset"; salvando con lo stesso nome si sovrascrive, **ELIMINA** lo cancella. Se muovi un cursore, il preset diventa "Personalizzato".
+
+## Memoria a lungo termine
+
+Ultron ricorda tra una sessione e l'altra grazie a [MemoDB.js](https://github.com/Blackstrat67Official/MemoDB.js). I ricordi stanno in un file SQLite nella cartella dati dell'app (`ultron-memoria.db`), quindi sopravvivono a chiusure, riavvii e crash.
+
+| Cosa | Come funziona |
+|---|---|
+| **Identità e direttive** | ricordi fissi (*pinned*): non si dimenticano mai e sono sempre nel prompt |
+| **Profilo dell'operatore** | in **Impostazioni → Operatore** scrivi le cose che Ultron deve sapere sempre su di te (una per riga): diventano ricordi fissi |
+| **Ricordi pertinenti** | a ogni messaggio Ultron richiama i ricordi più utili (somiglianza, parole chiave, recenza, importanza, emozione) e li mette nel prompt; ai modelli piccoli ne passa meno |
+| **Modulo Memoria** | Ultron può salvare da solo fatti, preferenze e procedure (`memory_save`), cercare nel passato (`memory_search`) e dimenticare su tua richiesta (`memory_forget`). Prova: *"Ricorda che…"* |
+| **Diario** | ogni scambio diventa un ricordo episodico leggero che sbiadisce col tempo se non viene più richiamato |
+| **Sonno** | al massimo una volta al giorno (o con **CONSOLIDA ORA**) l'LLM rilegge gli episodi simili e ne ricava conoscenza stabile; i doppioni vengono uniti e i ricordi sbiaditi dimenticati |
+| **Sessione interrotta** | dopo ogni scambio la conversazione viene salvata: se l'app si chiude o va in crash, al riavvio riprende esattamente da dove era. **NUOVA SESSIONE** ricomincia da capo, i ricordi restano |
+
+Nella scheda **Memoria** vedi le statistiche, cerchi e sfogli i ricordi (con forza e importanza), ne cancelli singoli, esporti un backup JSONL (compatibile con MemoDB in Python) o svuoti tutto. Identità e profilo restano.
 
 ## Modalità conversazione
 
@@ -135,12 +161,15 @@ src/
 │   ├── voice.js               sintesi vocale (sistema / Piper) → WAV
 │   ├── piper-setup.js         installazione automatica di Piper e della voce italiana
 │   ├── stt.js                 trascrizione vocale (Whisper su Groq o server compatibile)
+│   ├── memory.js              memoria a lungo termine (MemoDB.js): contesto, diario, sonno
+│   ├── session.js             salvataggio e ripristino della sessione
 │   ├── providers/
 │   │   ├── anthropic.js       adattatore Claude
 │   │   └── openai.js          adattatore Ollama / Groq / Gemini / compatibili OpenAI
 │   └── tools/                 moduli e relativi tool
 │       ├── index.js           registro dei moduli
-│       ├── core.js            Nucleo (online): data/ora, stato del sistema
+│       ├── core.js            Nucleo (online): data/ora, stato del sistema, dischi, rete
+│       ├── memory.js          Memoria (online): salva, cerca, dimentica
 │       ├── mail.js            Comunicazioni (in sviluppo)
 │       ├── calendar.js        Agenda (in sviluppo)
 │       └── files.js           Archivio (in sviluppo)
@@ -148,6 +177,7 @@ src/
     ├── index.html / styles.css
     ├── core.js                animazione del nucleo (reagisce anche alla voce)
     ├── dsp.js                 elaborazione audio (cambio di tono, WSOLA, riverbero)
+    ├── speech-text.js         testo → pronuncia italiana (sigle, inglese, numeri, dizionario)
     ├── voice.js               voce: frasi in coda, effetto Ultron, riproduzione
     ├── listen.js              microfono, rilevamento della voce, modalità conversazione
     ├── recorder-worklet.js    cattura audio dal microfono
@@ -201,7 +231,8 @@ Poi aggiungilo all'elenco `MODULES` in `src/main/tools/index.js`.
 - [ ] Parola di attivazione ("Ultron…") e riconoscimento vocale locale
 - [x] Download automatico di Piper e della voce italiana
 - [ ] **Agenda** e **Archivio**
-- [ ] Memoria persistente tra le sessioni
+- [x] Memoria persistente tra le sessioni (MemoDB.js) e ripristino della sessione
+- [ ] Embedding neurali per la memoria (sinonimi), riflessioni automatiche
 - [ ] Pacchetto installabile (electron-builder)
 
 ---

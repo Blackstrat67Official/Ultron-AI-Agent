@@ -29,7 +29,20 @@ contextBridge.exposeInMainWorld('ultron', {
     list: () => ipcRenderer.invoke('modules:list'),
   },
   agent: {
-    send: (text, opts) => ipcRenderer.invoke('agent:send', text, opts),
+    /** Si risolve con l'evento 'agent:done', che arriva sempre dopo l'ultimo frammento di testo. */
+    send: (text, opts) => new Promise((resolve, reject) => {
+      const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const listener = (_e, msg) => {
+        if (msg?.requestId !== requestId) return;
+        ipcRenderer.removeListener('agent:done', listener);
+        resolve(msg.result);
+      };
+      ipcRenderer.on('agent:done', listener);
+      ipcRenderer.invoke('agent:send', text, opts, requestId).catch((err) => {
+        ipcRenderer.removeListener('agent:done', listener);
+        reject(err);
+      });
+    }),
     stop: () => ipcRenderer.invoke('agent:stop'),
     reset: () => ipcRenderer.invoke('agent:reset'),
     test: () => ipcRenderer.invoke('agent:test'),
@@ -48,6 +61,22 @@ contextBridge.exposeInMainWorld('ultron', {
   },
   listen: {
     transcribe: (wav) => ipcRenderer.invoke('listen:transcribe', wav),
+  },
+  session: {
+    load: () => ipcRenderer.invoke('session:load'),
+    save: (transcript) => ipcRenderer.invoke('session:save', transcript),
+  },
+  memory: {
+    stats: () => ipcRenderer.invoke('memory:stats'),
+    list: (query) => ipcRenderer.invoke('memory:list', query),
+    forget: (id) => ipcRenderer.invoke('memory:forget', id),
+    clear: () => ipcRenderer.invoke('memory:clear'),
+    sleep: () => ipcRenderer.invoke('memory:sleep'),
+    profile: () => ipcRenderer.invoke('memory:profile'),
+    setProfile: (lines) => ipcRenderer.invoke('memory:set-profile', lines),
+    exportBackup: () => ipcRenderer.invoke('memory:export'),
+    onChanged: (cb) => subscribe('memory:changed', cb),
+    onSleep: (cb) => subscribe('memory:sleep', cb),
   },
   platform: process.platform,
 });

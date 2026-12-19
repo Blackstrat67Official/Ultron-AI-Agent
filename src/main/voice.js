@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const TIMEOUT_MS = 30_000;
+const TIMEOUT_MS = 60_000; // PC lenti: meglio aspettare che saltare una frase
 const running = new Set();
 
 function run(cmd, args, { input = '', env = {}, binary = true } = {}) {
